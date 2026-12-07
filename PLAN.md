@@ -19,6 +19,34 @@ OpenStreetMap data. The first target is the Twin Cities (Minneapolis–St. Paul,
 - **Fade is optional.** It is off by default.
 - **Caption** is below the map by default, or above.
 
+## Reference poster (Stockholm)
+
+Photos are in [docs/reference](docs/reference/). What the poster does:
+
+- **Lines only, no fills.** White paper with black lines. Nothing is filled in: no water
+  fill, no parks, no buildings.
+- **Water shows up as empty space.** Lakes and the sea are blank areas with a thin
+  shoreline outline. The coast is readable because the roads stop there.
+- **Dense streets, varied line widths.** Every residential street and many paths are
+  drawn. Motorways and main roads are clearly heavier, residential streets are thin,
+  and paths and tracks are the thinnest (close to hairlines, slightly grey).
+  The "less detail" goal means simpler shapes and no buildings, not fewer streets.
+- **Double-line border:** a heavy outer line and a thin inner line with a small gap,
+  inset from the paper edge with a white margin.
+- **Caption sits on top of the map,** inside the border near the bottom. The map fades
+  to white behind the text so it stays readable. Caption parts:
+  - a large title in a geometric sans-serif (Futura-like), all caps, wide letter spacing
+  - a smaller subtitle with short horizontal rules on both sides
+  - a small bold third line (the country)
+
+This becomes the **"Classic"** preset and the default style. Consequences for the plan:
+
+- Water areas can be drawn as *outline only*, *fill only*, or both.
+- Fade has two optional modes: *all edges*, and *caption band* (fades toward the
+  caption edge only, as on the reference poster).
+- Caption placement: *below the map* (default, as in the brief), *above the map*, or
+  *on top of the map* (as on the reference poster).
+
 ## Architecture
 
 ```
