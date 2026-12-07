@@ -1,5 +1,7 @@
 //! OpenStreetMap data: the feature model, tag classification and download.
 
+pub mod multipolygon;
+
 use std::collections::{HashMap, HashSet};
 
 /// A geographic point in degrees.
