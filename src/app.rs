@@ -1,4 +1,4 @@
-use crate::canvas::{Mercator, PAPER_PRESETS, PosterCanvas};
+use crate::canvas::{PAPER_PRESETS, PosterCanvas};
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::overlay;
 use eframe::egui;
@@ -24,12 +24,8 @@ pub struct ArtMapperApp {
     query: String,
     results: Vec<Place>,
     message: Option<String>,
+    /// The poster. Its center and scale follow the map view every frame.
     canvas: PosterCanvas,
-    /// Recenter the canvas on the view and fit it on the next frame.
-    fit_canvas: bool,
-    /// The canvas frame on screen, from the previous frame.
-    frame_rect: Option<egui::Rect>,
-    dragging_canvas: bool,
 }
 
 impl ArtMapperApp {
@@ -46,16 +42,12 @@ impl ArtMapperApp {
             results: Vec::new(),
             message: None,
             canvas: PosterCanvas::new(START.0, START.1),
-            fit_canvas: true,
-            frame_rect: None,
-            dragging_canvas: false,
         }
     }
 
     fn go_to(&mut self, lat: f64, lon: f64, zoom: f64) {
         self.map_memory.center_at(lat_lon(lat, lon));
         let _ = self.map_memory.set_zoom(zoom);
-        self.fit_canvas = true;
     }
 
     fn submit_query(&mut self, ctx: &egui::Context) {
@@ -131,11 +123,19 @@ impl ArtMapperApp {
 
         ui.add_space(4.0);
         ui.label("Scale");
-        ui.add(
-            egui::Slider::new(&mut canvas.meters_per_mm, 1.0..=2000.0)
-                .logarithmic(true)
-                .show_value(false),
-        );
+        let mut meters_per_mm = canvas.meters_per_mm;
+        let slider = egui::Slider::new(&mut meters_per_mm, 1.0..=2000.0)
+            .logarithmic(true)
+            .show_value(false);
+        if ui
+            .add(slider)
+            .on_hover_text("Same as zooming the map")
+            .changed()
+        {
+            // Halving metres per millimetre means zooming in one level.
+            let zoom = self.map_memory.zoom() + (canvas.meters_per_mm / meters_per_mm).log2();
+            let _ = self.map_memory.set_zoom(zoom);
+        }
         let (ground_w, ground_h) = canvas.ground_size_m();
         ui.label(format!(
             "1 cm = {} m  ·  1:{}",
@@ -151,25 +151,7 @@ impl ArtMapperApp {
             "Center: {:.5}, {:.5}",
             canvas.center_lat, canvas.center_lon
         ));
-
-        ui.horizontal(|ui| {
-            if ui
-                .button("Fit to view")
-                .on_hover_text("Center the poster on the map view and fill it")
-                .clicked()
-            {
-                self.fit_canvas = true;
-            }
-            if ui
-                .button("Show poster")
-                .on_hover_text("Move the map view to the poster")
-                .clicked()
-            {
-                self.map_memory
-                    .center_at(lat_lon(self.canvas.center_lat, self.canvas.center_lon));
-            }
-        });
-        ui.weak("Drag inside the frame to move it.");
+        ui.weak("Pan and zoom the map to place it in the frame.");
     }
 
     fn search_ui(&mut self, ui: &mut egui::Ui) {
@@ -241,11 +223,6 @@ impl eframe::App for ArtMapperApp {
                 self.canvas_ui(ui);
             });
 
-        // Dragging inside the frame moves the canvas; dragging outside pans the map.
-        let hover = ui.input(|i| i.pointer.hover_pos());
-        let over_frame = matches!((self.frame_rect, hover), (Some(r), Some(p)) if r.contains(p));
-        let panning = !(over_frame || self.dragging_canvas);
-
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -254,59 +231,27 @@ impl eframe::App for ArtMapperApp {
                     &mut self.map_memory,
                     start_position(),
                 )
-                .panning(panning)
                 .show(ui, |ui, response, projector, _memory| {
-                    if std::mem::take(&mut self.fit_canvas) {
-                        fit_canvas_to_view(&mut self.canvas, projector);
-                    }
-
-                    if response.drag_started() && over_frame {
-                        self.dragging_canvas = true;
-                    }
-                    if self.dragging_canvas {
-                        if response.dragged() {
-                            move_canvas_by_pixels(
-                                &mut self.canvas,
-                                projector,
-                                response.drag_delta(),
-                            );
-                        }
-                        if !response.dragged() || response.drag_stopped() {
-                            self.dragging_canvas = false;
-                        }
-                    }
-                    if self.dragging_canvas {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    } else if over_frame {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-                    }
-
-                    let frame = overlay::canvas_screen_rect(projector, &self.canvas);
-                    self.frame_rect = Some(frame);
-                    overlay::paint_frame(
-                        ui,
+                    let frame = overlay::frame_layout(
                         response.rect,
-                        frame,
-                        &canvas_label(&self.canvas),
-                        over_frame || self.dragging_canvas,
+                        self.canvas.width_mm,
+                        self.canvas.height_mm,
                     );
+                    sync_canvas_with_view(&mut self.canvas, projector, frame);
+                    overlay::paint_frame(ui, response.rect, frame, &canvas_label(&self.canvas));
                     draw_attribution(ui, response.rect);
                 });
             });
     }
 }
 
-/// Centers the canvas on the view and scales it to fill most of it.
-fn fit_canvas_to_view(canvas: &mut PosterCanvas, projector: &Projector) {
-    let rect = projector.map_rect();
-    let center = projector.unproject(rect.center().to_vec2());
-    let north_west = projector.unproject(rect.left_top().to_vec2());
-    let south_east = projector.unproject(rect.right_bottom().to_vec2());
-    let nw = Mercator::from_lat_lon(north_west.y(), north_west.x());
-    let se = Mercator::from_lat_lon(south_east.y(), south_east.x());
+/// The frame is fixed on screen, so the poster's center and scale come from the map view.
+fn sync_canvas_with_view(canvas: &mut PosterCanvas, projector: &Projector, frame: egui::Rect) {
+    let center = projector.unproject(frame.center().to_vec2());
+    let pixels_per_meter = f64::from(projector.scale_pixel_per_meter(center));
     canvas.center_lat = center.y();
     canvas.center_lon = center.x();
-    canvas.fit_to_view((se.x - nw.x).abs(), (nw.y - se.y).abs(), 0.85);
+    canvas.meters_per_mm = f64::from(frame.width()) / pixels_per_meter / canvas.width_mm;
 }
 
 fn cm_drag_value(value: &mut f64) -> egui::DragValue<'_> {
@@ -315,14 +260,6 @@ fn cm_drag_value(value: &mut f64) -> egui::DragValue<'_> {
         .speed(0.5)
         .max_decimals(1)
         .suffix(" cm")
-}
-
-/// Moves the canvas by a screen offset, following the pointer.
-fn move_canvas_by_pixels(canvas: &mut PosterCanvas, projector: &Projector, delta: egui::Vec2) {
-    let center = projector.project(lat_lon(canvas.center_lat, canvas.center_lon));
-    let moved = projector.unproject(center + delta);
-    canvas.center_lat = moved.y();
-    canvas.center_lon = moved.x();
 }
 
 fn canvas_label(canvas: &PosterCanvas) -> String {

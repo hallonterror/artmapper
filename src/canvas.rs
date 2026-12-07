@@ -165,15 +165,6 @@ impl PosterCanvas {
             east,
         }
     }
-
-    /// Picks the scale so the canvas fills `fraction` of a view whose extent
-    /// is given in Mercator metres, keeping the paper size and center.
-    pub fn fit_to_view(&mut self, view_width_merc: f64, view_height_merc: f64, fraction: f64) {
-        let k = self.mercator_stretch();
-        let by_width = view_width_merc / k / self.width_mm;
-        let by_height = view_height_merc / k / self.height_mm;
-        self.meters_per_mm = by_width.min(by_height) * fraction;
-    }
 }
 
 #[cfg(test)]
@@ -223,13 +214,5 @@ mod tests {
         canvas.set_paper(300.0, 400.0);
         assert_eq!((canvas.width_mm, canvas.height_mm), (400.0, 300.0));
         assert_eq!(canvas.preset_index(), Some(0));
-    }
-
-    #[test]
-    fn fit_to_view_fills_the_limiting_side() {
-        let mut canvas = PosterCanvas::new(0.0, 0.0);
-        canvas.fit_to_view(10_000.0, 10_000.0, 1.0);
-        // Portrait 500 × 700: height limits, 10 km / 700 mm.
-        assert!(close(canvas.meters_per_mm, 10_000.0 / 700.0, 1e-9));
     }
 }
