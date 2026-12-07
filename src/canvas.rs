@@ -82,20 +82,20 @@ pub struct Layout {
 /// Where the caption goes on the poster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CaptionPlacement {
-    /// In its own band under the map.
+    /// On top of the map near the bottom, with the map fading out behind it.
     #[default]
+    OnMap,
+    /// In its own band under the map.
     Below,
     /// In its own band above the map.
     Above,
-    /// On top of the map near the bottom, with the map fading out behind it.
-    OnMap,
 }
 
 impl CaptionPlacement {
     pub const ALL: [(Self, &'static str); 3] = [
+        (Self::OnMap, "On map"),
         (Self::Below, "Below"),
         (Self::Above, "Above"),
-        (Self::OnMap, "On map"),
     ];
 }
 
@@ -377,6 +377,7 @@ mod tests {
 
     fn full_bleed() -> PosterCanvas {
         let mut canvas = PosterCanvas::new(45.0, -93.0);
+        canvas.caption = CaptionPlacement::Below;
         canvas.border = BorderStyle::None;
         canvas.margin_mm = 0.0;
         canvas
@@ -395,7 +396,8 @@ mod tests {
 
     #[test]
     fn border_and_margin_frame_the_map() {
-        let canvas = PosterCanvas::new(45.0, -93.0);
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        canvas.caption = CaptionPlacement::Below;
         let layout = canvas.layout();
         assert_eq!(layout.content.min.x, 20.0);
         // Thick and thin: 0.9 + 1.2 + 0.25 mm inside the margin.

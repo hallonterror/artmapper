@@ -44,6 +44,14 @@ pub struct Caption {
     pub title_scale: f64,
 }
 
+impl Caption {
+    pub fn has_text(&self) -> bool {
+        [&self.title, &self.subtitle, &self.detail]
+            .iter()
+            .any(|t| !t.trim().is_empty())
+    }
+}
+
 impl Default for Caption {
     fn default() -> Self {
         Self {
@@ -160,7 +168,7 @@ pub fn rect_path(b: &Bounds) -> Vec<Seg> {
 /// Everything drawn over the map, in drawing order.
 pub fn decorations(canvas: &PosterCanvas, style: &Style, finish: &Finish) -> Vec<Decor> {
     let layout = canvas.layout();
-    let mut out = fade(canvas, style, &finish.fade);
+    let mut out = fade(canvas, style, finish);
     for line in &layout.lines {
         out.push(Decor::Stroke {
             path: rect_path(&line.rect),
@@ -176,14 +184,16 @@ pub fn decorations(canvas: &PosterCanvas, style: &Style, finish: &Finish) -> Vec
     out
 }
 
-fn fade(canvas: &PosterCanvas, style: &Style, fade: &Fade) -> Vec<Decor> {
+/// How far the backdrop behind an on-map caption fades into the map, as a
+/// share of the caption band's height.
+const BACKDROP_REACH: f64 = 0.6;
+
+fn fade(canvas: &PosterCanvas, style: &Style, finish: &Finish) -> Vec<Decor> {
+    let fade = &finish.fade;
     let layout = canvas.layout();
     let m = layout.map;
     let (w, h) = (m.max.x - m.min.x, m.max.y - m.min.y);
     let reach = (fade.reach * w.min(h)).clamp(0.0, w.min(h) / 2.0);
-    if reach <= 0.0 {
-        return Vec::new();
-    }
     let decor = |polygon: Vec<Pt>, from: Pt, to: Pt| Decor::Fade {
         polygon,
         from,
@@ -194,13 +204,36 @@ fn fade(canvas: &PosterCanvas, style: &Style, fade: &Fade) -> Vec<Decor> {
     let p = Pt::new;
     let cx = (m.min.x + m.max.x) / 2.0;
     let cy = (m.min.y + m.max.y) / 2.0;
+    let mut out = Vec::new();
+
+    // A caption on the map always gets a clear band behind it that fades up
+    // into the map, so the text stays readable whatever the fade setting.
+    let on_map = canvas.caption == CaptionPlacement::OnMap;
+    if on_map && finish.caption.has_text() {
+        let band = layout.caption.max.y - layout.caption.min.y;
+        let mut rise = BACKDROP_REACH * band;
+        if fade.mode == FadeMode::TowardCaption {
+            rise = rise.max(reach);
+        }
+        let edge = m.max.y - band;
+        let top = (edge - rise).max(m.min.y);
+        out.push(decor(
+            rect_corners(m.min.x, top, m.max.x, m.max.y),
+            p(cx, edge),
+            p(cx, edge - rise),
+        ));
+    }
+
+    if reach <= 0.0 {
+        return out;
+    }
     match fade.mode {
-        FadeMode::Off => Vec::new(),
+        FadeMode::Off => {}
         // Mitred corners: each point fades by its nearest edge, so the four
         // pieces meet without seams or double darkening.
         FadeMode::AllEdges => {
             let (x0, y0, x1, y1, r) = (m.min.x, m.min.y, m.max.x, m.max.y, reach);
-            vec![
+            out.extend([
                 decor(
                     vec![p(x0, y0), p(x1, y0), p(x1 - r, y0 + r), p(x0 + r, y0 + r)],
                     p(cx, y0),
@@ -221,34 +254,28 @@ fn fade(canvas: &PosterCanvas, style: &Style, fade: &Fade) -> Vec<Decor> {
                     p(x0, cy),
                     p(x0 + r, cy),
                 ),
-            ]
+            ]);
         }
+        // On the map, the backdrop above already fades toward the caption.
+        FadeMode::TowardCaption if on_map => {}
         FadeMode::TowardCaption => {
-            // On the map, keep the band behind the caption clear of lines.
-            let solid = if canvas.caption == CaptionPlacement::OnMap {
-                layout.caption.max.y - layout.caption.min.y
-            } else {
-                0.0
-            };
-            let full = (solid + reach).min(h);
             let (polygon, from, to) = if canvas.caption == CaptionPlacement::Above {
-                let edge = m.min.y + solid;
                 (
-                    rect_corners(m.min.x, m.min.y, m.max.x, m.min.y + full),
-                    p(cx, edge),
-                    p(cx, edge + reach),
+                    rect_corners(m.min.x, m.min.y, m.max.x, m.min.y + reach),
+                    p(cx, m.min.y),
+                    p(cx, m.min.y + reach),
                 )
             } else {
-                let edge = m.max.y - solid;
                 (
-                    rect_corners(m.min.x, m.max.y - full, m.max.x, m.max.y),
-                    p(cx, edge),
-                    p(cx, edge - reach),
+                    rect_corners(m.min.x, m.max.y - reach, m.max.x, m.max.y),
+                    p(cx, m.max.y),
+                    p(cx, m.max.y - reach),
                 )
             };
-            vec![decor(polygon, from, to)]
+            out.push(decor(polygon, from, to));
         }
     }
+    out
 }
 
 fn rect_corners(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Pt> {
@@ -432,22 +459,39 @@ mod tests {
     #[test]
     fn fade_modes_cover_the_right_edges() {
         let mut canvas = PosterCanvas::new(45.0, -93.0);
-        let mut fade = Fade {
-            mode: FadeMode::AllEdges,
-            ..Fade::default()
-        };
-        assert_eq!(super::fade(&canvas, &Style::classic(), &fade).len(), 4);
-        fade.mode = FadeMode::TowardCaption;
-        canvas.caption = CaptionPlacement::OnMap;
-        let pieces = super::fade(&canvas, &Style::classic(), &fade);
+        canvas.caption = CaptionPlacement::Below;
+        let mut finish = Finish::default();
+        finish.caption.title = "MINNEAPOLIS".into();
+        let style = Style::classic();
+        assert!(super::fade(&canvas, &style, &finish).is_empty());
+        finish.fade.mode = FadeMode::AllEdges;
+        assert_eq!(super::fade(&canvas, &style, &finish).len(), 4);
+        finish.fade.mode = FadeMode::TowardCaption;
+        assert_eq!(super::fade(&canvas, &style, &finish).len(), 1);
+    }
+
+    #[test]
+    fn a_caption_on_the_map_always_gets_a_backdrop() {
+        let canvas = PosterCanvas::new(45.0, -93.0);
+        assert_eq!(canvas.caption, CaptionPlacement::OnMap);
+        let mut finish = Finish::default();
+        let style = Style::classic();
+        // No text, no backdrop.
+        assert!(super::fade(&canvas, &style, &finish).is_empty());
+        finish.caption.title = "MINNEAPOLIS".into();
+        let pieces = super::fade(&canvas, &style, &finish);
+        assert_eq!(pieces.len(), 1);
         let Decor::Fade { from, to, .. } = &pieces[0] else {
             panic!()
         };
-        // Opaque over the caption band, clearing upwards.
-        assert!((from.y - canvas.layout().caption.min.y).abs() < 1e-9);
-        assert!(to.y < from.y);
-        fade.mode = FadeMode::Off;
-        assert!(super::fade(&canvas, &Style::classic(), &fade).is_empty());
+        // Opaque over the caption band, clearing upwards over 60% of its height.
+        let band = canvas.layout().caption;
+        let height = band.max.y - band.min.y;
+        assert!((from.y - band.min.y).abs() < 1e-9);
+        assert!((from.y - to.y - 0.6 * height).abs() < 1e-9);
+        // With all edges faded too, the backdrop stays.
+        finish.fade.mode = FadeMode::AllEdges;
+        assert_eq!(super::fade(&canvas, &style, &finish).len(), 5);
     }
 
     #[test]
