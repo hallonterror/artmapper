@@ -10,6 +10,11 @@ OpenStreetMap data. The first target is the Twin Cities (Minneapolis–St. Paul,
   vector files sized in mm, so DPI does not apply to them. DPI is chosen only for
   PNG export (and for any raster effects, if those are ever needed).
 - **No canvas rotation.** The canvas is always north-up.
+- **The frame is fixed in the window.** It sits centered in the map view with a margin
+  around it. You pan and zoom the map underneath it; zoom sets the poster scale.
+  (Dragging the frame itself felt unsteady.)
+- **The caption area is shown on the frame** as a paper-white band with placeholder
+  lines, so you can see how much of the poster the text will cover.
 - **No map text** (street or place labels). The caption is the only text on the poster.
 - **Export formats:** SVG, PDF and PNG are all wanted.
 - **Buildings:** at city scale, show *built-up areas* instead of individual building
@@ -65,7 +70,8 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 - Place search with Nominatim. It searches when you press Enter, at most one request
   per second, and sends an identifying User-Agent. Coordinates can also be typed in.
 - Canvas: a frame on the map with a paper size (50×70 cm, 30×40 cm, A-sizes,
-  custom), portrait or landscape. Drag it to move it. Map scale is shown as "1 cm = X m".
+  custom), portrait or landscape. The frame stays fixed in the window and the map moves
+  under it. Map scale is shown as "1 cm = X m".
 
 ### 2. Data
 - OpenStreetMap vector data from the Overpass API for the canvas area, cached on disk.
@@ -110,7 +116,8 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 
 1. **M0 – Skeleton:** egui window, background map you can pan and zoom, place search,
    coordinate entry.
-2. **M1 – Canvas:** paper size presets, frame you can drag on the map, scale readout.
+2. **M1 – Canvas:** paper size presets, fixed frame over the map, scale readout,
+   caption area.
 3. **M2 – Vector data:** Overpass download and cache, sorting into layers, joining
    multipolygons, clipping to the canvas, simplification, plain preview.
 4. **M3 – Styling:** layer panel with toggles and colours, right-click toggles,
