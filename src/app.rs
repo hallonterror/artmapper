@@ -3,6 +3,7 @@ use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
 use crate::overlay;
+use crate::project::{self, Project};
 use crate::style::Style;
 use crate::style_ui::{layer_toggle_menu, style_ui};
 use eframe::egui;
@@ -41,6 +42,11 @@ pub struct ArtMapperApp {
     /// Screen pixels per ground metre of the map view, kept while previewing
     /// so paper changes there behave like on the map (same area, new scale).
     view_pixels_per_meter: Option<f64>,
+    /// Scale (metres per mm) to zoom the map to on the next frame, after
+    /// opening a project.
+    pending_scale: Option<f64>,
+    project_path: Option<PathBuf>,
+    project_message: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +77,9 @@ impl ArtMapperApp {
             tile_status: None,
             preview: PreviewRenderer::default(),
             view_pixels_per_meter: None,
+            pending_scale: None,
+            project_path: None,
+            project_message: None,
         }
     }
 
@@ -195,6 +204,65 @@ impl ArtMapperApp {
         }
     }
 
+    fn project_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            if ui.button("Open…").clicked() {
+                self.open_project();
+            }
+            if ui.button("Save…").clicked() {
+                self.save_project();
+            }
+        });
+        if let Some(message) = &self.project_message {
+            ui.weak(message);
+        }
+    }
+
+    fn open_project(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("ArtMapper project", &[project::EXTENSION])
+            .pick_file()
+        else {
+            return;
+        };
+        match Project::load(&path) {
+            Ok(project) => {
+                self.map_memory.center_at(lat_lon(
+                    project.canvas.center_lat,
+                    project.canvas.center_lon,
+                ));
+                self.pending_scale = Some(project.canvas.meters_per_mm);
+                self.canvas = project.canvas;
+                self.style = project.style;
+                self.mode = Mode::Place;
+                self.project_message = file_name(&path).map(|n| format!("Opened {n}"));
+                self.project_path = Some(path);
+            }
+            Err(err) => self.project_message = Some(err),
+        }
+    }
+
+    fn save_project(&mut self) {
+        let suggested = self
+            .project_path
+            .as_deref()
+            .and_then(file_name)
+            .unwrap_or_else(|| format!("poster.{}", project::EXTENSION));
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("ArtMapper project", &[project::EXTENSION])
+            .set_file_name(suggested)
+            .save_file()
+        else {
+            return;
+        };
+        let project = Project::new(self.canvas.clone(), self.style.clone());
+        self.project_message = Some(match project.save(&path) {
+            Ok(()) => file_name(&path).map_or_else(String::new, |n| format!("Saved {n}")),
+            Err(err) => err,
+        });
+        self.project_path = Some(path);
+    }
+
     fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>) {
         match self.mode {
             Mode::Place => {
@@ -287,6 +355,10 @@ fn start_position() -> Position {
     lat_lon(START.0, START.1)
 }
 
+fn file_name(path: &std::path::Path) -> Option<String> {
+    Some(path.file_name()?.to_string_lossy().into_owned())
+}
+
 fn cache_dir() -> PathBuf {
     directories::ProjectDirs::from("", "", "ArtMapper")
         .map(|dirs| dirs.cache_dir().to_path_buf())
@@ -316,6 +388,7 @@ impl eframe::App for ArtMapperApp {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.heading("ArtMapper");
+                    self.project_ui(ui);
                     ui.separator();
                     ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
                     ui.separator();
@@ -340,6 +413,7 @@ impl eframe::App for ArtMapperApp {
 
 impl ArtMapperApp {
     fn place_view(&mut self, ui: &mut egui::Ui) {
+        let mut zoom_change = None;
         Map::new(
             Some(&mut self.tiles),
             &mut self.map_memory,
@@ -350,6 +424,11 @@ impl ArtMapperApp {
                 overlay::frame_layout(response.rect, self.canvas.width_mm, self.canvas.height_mm);
             self.view_pixels_per_meter =
                 Some(sync_canvas_with_view(&mut self.canvas, projector, frame));
+            if let Some(target) = self.pending_scale.take() {
+                // Zooming in one level halves the metres per millimetre.
+                zoom_change = Some((self.canvas.meters_per_mm / target).log2());
+                ui.ctx().request_repaint();
+            }
             overlay::paint_frame(
                 ui,
                 response.rect,
@@ -360,6 +439,9 @@ impl ArtMapperApp {
             draw_attribution(ui, response.rect);
             response.context_menu(|ui| layer_toggle_menu(ui, &mut self.style));
         });
+        if let Some(change) = zoom_change {
+            let _ = self.map_memory.set_zoom(self.map_memory.zoom() + change);
+        }
     }
 
     fn preview_view(&mut self, ui: &mut egui::Ui) {

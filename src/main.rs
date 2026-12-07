@@ -5,6 +5,7 @@ mod geom;
 mod loader;
 mod osm;
 mod overlay;
+mod project;
 mod render;
 mod scene;
 mod style;
