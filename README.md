@@ -22,7 +22,7 @@ cargo run --release
 - [x] M0 – map you can pan and zoom, place search, coordinate entry
 - [x] M1 – poster canvas
 - [x] M2 – vector data and poster preview
-- [ ] M3 – styling and layer toggles
+- [x] M3 – styling, layer toggles and project files
 - [ ] M4 – export (SVG, PDF, PNG)
 - [ ] M5 – fade, borders, caption
 - [ ] M6 – large areas
