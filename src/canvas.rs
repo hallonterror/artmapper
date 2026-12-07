@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::geom::{Bounds, Pt};
+
 const EARTH_RADIUS_M: f64 = 6_378_137.0;
 const MAX_LAT: f64 = 85.051_128_78;
 
@@ -145,6 +147,32 @@ impl PosterCanvas {
         }
     }
 
+    /// The part of the paper the map is drawn in, in paper millimetres
+    /// (origin top-left, y down).
+    pub fn map_rect_mm(&self) -> Bounds {
+        let map_h = self.map_height_mm();
+        match self.caption {
+            CaptionPlacement::Above => {
+                Bounds::new(0.0, self.height_mm - map_h, self.width_mm, self.height_mm)
+            }
+            CaptionPlacement::Below | CaptionPlacement::OnMap => {
+                Bounds::new(0.0, 0.0, self.width_mm, map_h)
+            }
+        }
+    }
+
+    /// Projects a geographic point onto the paper, in millimetres from the
+    /// top-left corner.
+    pub fn project_mm(&self, lat: f64, lon: f64) -> Pt {
+        let c = self.center_mercator();
+        let m = Mercator::from_lat_lon(lat, lon);
+        let mm_per_mercator_m = 1.0 / (self.mercator_stretch() * self.meters_per_mm);
+        Pt::new(
+            self.width_mm / 2.0 + (m.x - c.x) * mm_per_mercator_m,
+            self.height_mm / 2.0 - (m.y - c.y) * mm_per_mercator_m,
+        )
+    }
+
     /// Ground size covered by the whole paper, in metres (width, height).
     pub fn ground_size_m(&self) -> (f64, f64) {
         (
@@ -241,6 +269,26 @@ mod tests {
         let lon_span = 20_000.0 / (111_320.0 * 45f64.to_radians().cos());
         assert!(close(b.east - b.west, lon_span, 0.002));
         assert!(b.south < 45.0 && b.north > 45.0);
+    }
+
+    #[test]
+    fn projects_center_and_corners_onto_paper() {
+        let canvas = PosterCanvas::new(45.0, -93.0);
+        let center = canvas.project_mm(45.0, -93.0);
+        assert!(close(center.x, 250.0, 1e-9) && close(center.y, 350.0, 1e-9));
+        let b = canvas.bounds();
+        let top_left = canvas.project_mm(b.north, b.west);
+        let bottom_right = canvas.project_mm(b.south, b.east);
+        assert!(close(top_left.x, 0.0, 1e-6) && close(top_left.y, 0.0, 1e-6));
+        assert!(close(bottom_right.x, 500.0, 1e-6) && close(bottom_right.y, 700.0, 1e-6));
+    }
+
+    #[test]
+    fn map_rect_leaves_room_for_the_caption() {
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        assert_eq!(canvas.map_rect_mm().max.y, 595.0);
+        canvas.caption = CaptionPlacement::Above;
+        assert_eq!(canvas.map_rect_mm().min.y, 105.0);
     }
 
     #[test]

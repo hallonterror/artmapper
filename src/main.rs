@@ -4,6 +4,9 @@ mod geocode;
 mod geom;
 mod osm;
 mod overlay;
+mod render;
+mod scene;
+mod style;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
