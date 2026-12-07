@@ -225,7 +225,7 @@ impl ArtMapperApp {
                 ui.weak("Areas load once and are cached. A new city can take a few minutes.");
             }
             Some(TileStatus::Failed) => {
-                for error in &self.tile_store.errors {
+                for error in self.tile_store.errors() {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if ui.button("Try again").clicked() {

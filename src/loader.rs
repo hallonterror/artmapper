@@ -1,11 +1,10 @@
 //! Background loading of map tiles (from disk cache or Overpass) and
 //! rendering of the preview image, so the window never freezes.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex};
 
 use eframe::egui;
 
@@ -24,15 +23,28 @@ enum TileEvent {
     Failed(TileKey, String),
 }
 
+/// Work shared with the download threads.
+#[derive(Default)]
+struct Queue {
+    waiting: VecDeque<TileKey>,
+    in_flight: HashSet<TileKey>,
+}
+
 /// Keeps loaded tiles in memory and fetches missing ones in the background.
+///
+/// A fixed pool of download threads works through a queue that is replaced
+/// whenever the wanted area changes. Downloads already running always finish
+/// and are kept, so moving back and forth never wastes work or sends more
+/// than [`DOWNLOAD_WORKERS`] requests at once.
 pub struct TileStore {
     cache_dir: PathBuf,
     user_agent: &'static str,
     tiles: HashMap<TileKey, Arc<Vec<Feature>>>,
-    pending: Vec<TileKey>,
-    rx: Option<Receiver<TileEvent>>,
-    cancel: Arc<AtomicBool>,
-    pub errors: Vec<String>,
+    failed: HashMap<TileKey, String>,
+    queue: Arc<(Mutex<Queue>, Condvar)>,
+    tx: Sender<TileEvent>,
+    rx: Receiver<TileEvent>,
+    workers_started: bool,
     /// Merged data for the last requested tile set.
     merged: Option<(Vec<TileKey>, Arc<MapData>)>,
 }
@@ -46,19 +58,21 @@ pub enum TileStatus {
 
 impl TileStore {
     pub fn new(cache_dir: PathBuf, user_agent: &'static str) -> Self {
+        let (tx, rx) = channel();
         Self {
             cache_dir,
             user_agent,
             tiles: HashMap::new(),
-            pending: Vec::new(),
-            rx: None,
-            cancel: Arc::default(),
-            errors: Vec::new(),
+            failed: HashMap::new(),
+            queue: Arc::default(),
+            tx,
+            rx,
+            workers_started: false,
             merged: None,
         }
     }
 
-    /// Returns the data for `wanted`, starting downloads for missing tiles.
+    /// Returns the data for `wanted`, queueing downloads for missing tiles.
     pub fn request(&mut self, mut wanted: Vec<TileKey>, ctx: &egui::Context) -> TileStatus {
         wanted.sort();
         self.receive();
@@ -79,81 +93,109 @@ impl TileStore {
                 wanted.iter().map(|k| self.tiles[k].as_slice()),
             ));
             self.merged = Some((wanted, Arc::clone(&data)));
+            self.set_queue(Vec::new());
             return TileStatus::Ready(data);
         }
-        if !self.errors.is_empty() && self.rx.is_none() {
+        if missing.iter().any(|k| self.failed.contains_key(k)) {
+            self.set_queue(Vec::new());
             return TileStatus::Failed;
         }
 
-        let mut queue = missing.clone();
-        queue.sort();
-        if self.pending != queue {
-            self.start(queue, ctx);
-        }
+        self.start_workers(ctx);
+        self.set_queue(missing.clone());
         TileStatus::Loading {
             done: wanted.len() - missing.len(),
             total: wanted.len(),
         }
     }
 
-    /// Clears errors so the next request tries again.
-    pub fn retry(&mut self) {
-        self.errors.clear();
+    /// Error messages from failed tiles, without repeats.
+    pub fn errors(&self) -> Vec<String> {
+        let mut errors: Vec<String> = self.failed.values().cloned().collect();
+        errors.sort();
+        errors.dedup();
+        errors
     }
 
-    fn start(&mut self, queue: Vec<TileKey>, ctx: &egui::Context) {
-        self.cancel.store(true, Ordering::Relaxed);
-        self.cancel = Arc::default();
-        self.errors.clear();
-        self.pending = queue.clone();
+    /// Forgets failures so the next request tries those tiles again.
+    pub fn retry(&mut self) {
+        self.failed.clear();
+    }
 
-        let (tx, rx) = channel();
-        self.rx = Some(rx);
-        let queue = Arc::new(Mutex::new(VecDeque::from(queue)));
+    /// Replaces the waiting tiles; tiles being downloaded are left alone.
+    fn set_queue(&self, tiles: Vec<TileKey>) {
+        let (lock, wake) = &*self.queue;
+        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let waiting: VecDeque<TileKey> = tiles
+            .into_iter()
+            .filter(|k| !queue.in_flight.contains(k))
+            .collect();
+        if queue.waiting != waiting {
+            queue.waiting = waiting;
+            wake.notify_all();
+        }
+    }
+
+    fn start_workers(&mut self, ctx: &egui::Context) {
+        if self.workers_started {
+            return;
+        }
+        self.workers_started = true;
         for _ in 0..DOWNLOAD_WORKERS {
-            let queue = Arc::clone(&queue);
-            let tx = tx.clone();
-            let cancel = Arc::clone(&self.cancel);
+            let queue = Arc::clone(&self.queue);
+            let tx = self.tx.clone();
             let cache_dir = self.cache_dir.clone();
             let user_agent = self.user_agent;
             let ctx = ctx.clone();
-            std::thread::spawn(move || {
-                loop {
-                    if cancel.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
-                    let Some(key) = next else { break };
-                    let event = match load_tile(&cache_dir, key, user_agent) {
-                        Ok(features) => TileEvent::Loaded(key, Arc::new(features)),
-                        Err(err) => TileEvent::Failed(key, err),
-                    };
-                    if tx.send(event).is_err() {
-                        break;
-                    }
-                    ctx.request_repaint();
-                }
-            });
+            std::thread::spawn(move || download_worker(&queue, &tx, &cache_dir, user_agent, &ctx));
         }
     }
 
     fn receive(&mut self) {
-        let Some(rx) = &self.rx else { return };
-        while let Ok(event) = rx.try_recv() {
+        while let Ok(event) = self.rx.try_recv() {
             match event {
                 TileEvent::Loaded(key, features) => {
                     self.tiles.insert(key, features);
-                    self.pending.retain(|k| *k != key);
                 }
                 TileEvent::Failed(key, err) => {
-                    self.errors.push(err);
-                    self.pending.retain(|k| *k != key);
+                    self.failed.insert(key, err);
                 }
             }
         }
-        if self.pending.is_empty() {
-            self.rx = None;
+    }
+}
+
+fn download_worker(
+    queue: &(Mutex<Queue>, Condvar),
+    tx: &Sender<TileEvent>,
+    cache_dir: &std::path::Path,
+    user_agent: &str,
+    ctx: &egui::Context,
+) {
+    let (lock, wake) = queue;
+    loop {
+        let key = {
+            let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(key) = queue.waiting.pop_front() {
+                    queue.in_flight.insert(key);
+                    break key;
+                }
+                queue = wake.wait(queue).unwrap_or_else(|e| e.into_inner());
+            }
+        };
+        let event = match load_tile(cache_dir, key, user_agent) {
+            Ok(features) => TileEvent::Loaded(key, Arc::new(features)),
+            Err(err) => TileEvent::Failed(key, err),
+        };
+        lock.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .in_flight
+            .remove(&key);
+        if tx.send(event).is_err() {
+            return;
         }
+        ctx.request_repaint();
     }
 }
 
@@ -241,7 +283,7 @@ mod tests {
         let data = loop {
             match store.request(tiles.clone(), &ctx) {
                 TileStatus::Ready(data) => break data,
-                TileStatus::Failed => panic!("{:?}", store.errors),
+                TileStatus::Failed => panic!("{:?}", store.errors()),
                 TileStatus::Loading { .. } => {}
             }
             assert!(std::time::Instant::now() < deadline, "timed out loading");
