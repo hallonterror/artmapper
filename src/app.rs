@@ -4,6 +4,7 @@ use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
 use crate::overlay;
 use crate::style::Style;
+use crate::style_ui::style_ui;
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -313,13 +314,19 @@ impl eframe::App for ArtMapperApp {
             .resizable(true)
             .default_size(280.0)
             .show(ui, |ui| {
-                ui.heading("ArtMapper");
-                ui.separator();
-                ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
-                ui.separator();
-                self.canvas_ui(ui);
-                ui.separator();
-                self.mode_ui(ui, status.as_ref());
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.heading("ArtMapper");
+                    ui.separator();
+                    ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
+                    ui.separator();
+                    self.canvas_ui(ui);
+                    ui.separator();
+                    self.mode_ui(ui, status.as_ref());
+                    ui.separator();
+                    egui::CollapsingHeader::new("Style")
+                        .default_open(true)
+                        .show(ui, |ui| style_ui(ui, &mut self.style));
+                });
             });
 
         egui::CentralPanel::default()

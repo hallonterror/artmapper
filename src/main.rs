@@ -8,6 +8,7 @@ mod overlay;
 mod render;
 mod scene;
 mod style;
+mod style_ui;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
