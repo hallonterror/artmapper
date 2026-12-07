@@ -1,6 +1,7 @@
 mod app;
 mod canvas;
 mod geocode;
+mod overlay;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

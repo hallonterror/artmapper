@@ -1,6 +1,10 @@
+use crate::canvas::{Mercator, PosterCanvas};
 use crate::geocode::{Geocoder, Place, parse_coordinates};
+use crate::overlay;
 use eframe::egui;
-use walkers::{HttpOptions, HttpTiles, Map, MapMemory, Position, lat_lon, sources::OpenStreetMap};
+use walkers::{
+    HttpOptions, HttpTiles, Map, MapMemory, Position, Projector, lat_lon, sources::OpenStreetMap,
+};
 
 /// Downtown Minneapolis, the default starting point.
 const START: (f64, f64) = (44.9778, -93.2650);
@@ -20,6 +24,9 @@ pub struct ArtMapperApp {
     query: String,
     results: Vec<Place>,
     message: Option<String>,
+    canvas: PosterCanvas,
+    /// Recenter the canvas on the view and fit it on the next frame.
+    fit_canvas: bool,
 }
 
 impl ArtMapperApp {
@@ -35,6 +42,8 @@ impl ArtMapperApp {
             query: String::new(),
             results: Vec::new(),
             message: None,
+            canvas: PosterCanvas::new(START.0, START.1),
+            fit_canvas: true,
         }
     }
 
@@ -160,11 +169,60 @@ impl eframe::App for ArtMapperApp {
                     &mut self.map_memory,
                     start_position(),
                 )
-                .show(ui, |ui, response, _projector, _memory| {
+                .show(ui, |ui, response, projector, _memory| {
+                    if std::mem::take(&mut self.fit_canvas) {
+                        fit_canvas_to_view(&mut self.canvas, projector);
+                    }
+                    let frame = overlay::canvas_screen_rect(projector, &self.canvas);
+                    overlay::paint_frame(
+                        ui,
+                        response.rect,
+                        frame,
+                        &canvas_label(&self.canvas),
+                        false,
+                    );
                     draw_attribution(ui, response.rect);
                 });
             });
     }
+}
+
+/// Centers the canvas on the view and scales it to fill most of it.
+fn fit_canvas_to_view(canvas: &mut PosterCanvas, projector: &Projector) {
+    let rect = projector.map_rect();
+    let center = projector.unproject(rect.center().to_vec2());
+    let north_west = projector.unproject(rect.left_top().to_vec2());
+    let south_east = projector.unproject(rect.right_bottom().to_vec2());
+    let nw = Mercator::from_lat_lon(north_west.y(), north_west.x());
+    let se = Mercator::from_lat_lon(south_east.y(), south_east.x());
+    canvas.center_lat = center.y();
+    canvas.center_lon = center.x();
+    canvas.fit_to_view((se.x - nw.x).abs(), (nw.y - se.y).abs(), 0.85);
+}
+
+fn canvas_label(canvas: &PosterCanvas) -> String {
+    format!(
+        "{} × {} cm · 1:{}",
+        format_number(canvas.width_mm / 10.0),
+        format_number(canvas.height_mm / 10.0),
+        format_number(canvas.scale_denominator()),
+    )
+}
+
+/// Rounds to a whole number and groups thousands: 41234.6 → "41 235".
+pub fn format_number(value: f64) -> String {
+    let digits = format!("{:.0}", value.abs());
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('\u{2009}');
+        }
+        out.push(ch);
+    }
+    if value < -0.5 {
+        out.insert(0, '-');
+    }
+    out
 }
 
 /// OpenStreetMap's tile policy requires visible attribution on the map.
@@ -179,4 +237,16 @@ fn draw_attribution(ui: &egui::Ui, rect: egui::Rect) {
     ui.painter()
         .rect_filled(bg, 2.0, egui::Color32::from_white_alpha(200));
     ui.painter().galley(pos, galley, egui::Color32::BLACK);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_numbers_with_thin_space_groups() {
+        assert_eq!(format_number(41234.6), "41\u{2009}235");
+        assert_eq!(format_number(950.0), "950");
+        assert_eq!(format_number(1_000_000.0), "1\u{2009}000\u{2009}000");
+    }
 }
