@@ -348,6 +348,7 @@ impl ArtMapperApp {
         ui.label("Find a place or enter \"lat, lon\"");
         let response = ui.add(
             egui::TextEdit::singleline(&mut self.query)
+                .id(egui::Id::unique("place-search"))
                 .hint_text("Minneapolis, MN")
                 .desired_width(f32::INFINITY),
         );
@@ -628,5 +629,75 @@ mod tests {
         assert_eq!(format_number(41234.6), "41\u{2009}235");
         assert_eq!(format_number(950.0), "950");
         assert_eq!(format_number(1_000_000.0), "1\u{2009}000\u{2009}000");
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+    use egui::accesskit::Role;
+
+    fn input(events: Vec<egui::Event>, height: f32) -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, height),
+            )),
+            events,
+            ..Default::default()
+        }
+    }
+
+    /// Typing into the caption title keeps the field focused even when rows
+    /// above it come and go between keystrokes, as "Drawing…" does while the
+    /// preview renders.
+    #[test]
+    fn typing_keeps_focus_when_the_panel_changes() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = ArtMapperApp::new(&cc);
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut run = |app: &mut ArtMapperApp, events, height| {
+            let mut out = ctx.run_ui(input(events, height), |ui| {
+                eframe::App::ui(app, ui, &mut frame)
+            });
+            out.textures_delta.clear();
+            out
+        };
+        let out = run(&mut app, vec![], 3000.0);
+        let update = out.platform_output.accesskit_update.expect("accesskit");
+        let title = update
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == Role::TextInput
+                    && n.placeholder().is_some_and(|p| p.starts_with("Title"))
+            })
+            .and_then(|(_, n)| n.bounds())
+            .expect("title field");
+        let at = egui::pos2(
+            ((title.x0 + title.x1) / 2.0) as f32,
+            ((title.y0 + title.y1) / 2.0) as f32,
+        );
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(
+            &mut app,
+            vec![egui::Event::PointerMoved(at), click(true)],
+            3000.0,
+        );
+        run(&mut app, vec![click(false)], 3000.0);
+        for (i, c) in ["S", "T", "P"].into_iter().enumerate() {
+            // A status row above the caption appears and disappears.
+            app.project_message = (i % 2 == 0).then(|| "Saved poster.artmap".to_owned());
+            run(&mut app, vec![egui::Event::Text(c.into())], 3000.0);
+            run(&mut app, vec![], 3000.0);
+        }
+        assert_eq!(app.finish.caption.title, "STP");
     }
 }

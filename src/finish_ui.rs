@@ -22,6 +22,7 @@ pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish, canvas: &PosterCanvas)
             }
             ui.add(
                 egui::TextEdit::singleline(&mut caption.subtitle)
+                    .id(egui::Id::unique(("caption", "Subtitle")))
                     .hint_text("Subtitle")
                     .desired_width(ui.available_width()),
             );
@@ -107,9 +108,13 @@ pub fn attribution_ui(ui: &mut egui::Ui, finish: &mut Finish) {
         );
 }
 
+/// Text fields get fixed ids. An automatic id depends on what is drawn
+/// before the field, and status rows that come and go (such as "Drawing…")
+/// would change it, dropping the keyboard focus after each keystroke.
 fn text_row(ui: &mut egui::Ui, hint: &str, text: &mut String, example: &str) {
     ui.add(
         egui::TextEdit::singleline(text)
+            .id(egui::Id::unique(("caption", hint)))
             .hint_text(format!("{hint}, e.g. {example}"))
             .desired_width(f32::INFINITY),
     );
