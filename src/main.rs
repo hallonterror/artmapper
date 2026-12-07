@@ -1,4 +1,5 @@
 mod app;
+mod canvas;
 mod geocode;
 
 fn main() -> eframe::Result {
