@@ -1,6 +1,7 @@
 mod app;
 mod canvas;
 mod geocode;
+mod osm;
 mod overlay;
 
 fn main() -> eframe::Result {
