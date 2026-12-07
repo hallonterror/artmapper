@@ -1,6 +1,7 @@
 mod app;
 mod canvas;
 mod geocode;
+mod geom;
 mod osm;
 mod overlay;
 
