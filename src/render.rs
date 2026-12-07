@@ -6,84 +6,158 @@ use tiny_skia::{
 };
 
 use crate::geom::Pt;
-use crate::scene::Scene;
-use crate::style::{DRAW_ORDER, Rgb, Style};
+use crate::scene::{LayerShapes, Scene};
+use crate::style::{DRAW_ORDER, LayerStyle, Rgb, Style};
 
 /// Renders the whole paper at `px_per_mm` pixels per millimetre.
 pub fn render(scene: &Scene, style: &Style, px_per_mm: f32) -> Option<Pixmap> {
-    let width = (scene.width_mm as f32 * px_per_mm).round().max(1.0) as u32;
-    let height = (scene.height_mm as f32 * px_per_mm).round().max(1.0) as u32;
-    let mut pixmap = Pixmap::new(width, height)?;
-    pixmap.fill(color(style.background));
+    let (width, height) = pixel_size(scene, px_per_mm);
+    Painter::new(scene, style).render_rows(px_per_mm, 0, width, height)
+}
 
-    let transform = Transform::from_scale(px_per_mm, px_per_mm);
-    let map = scene.map_rect;
-    let mut mask = Mask::new(width, height)?;
-    let map_rect = Rect::from_ltrb(
-        map.min.x as f32,
-        map.min.y as f32,
-        map.max.x as f32,
-        map.max.y as f32,
-    )?;
-    mask.fill_path(
-        &PathBuilder::from_rect(map_rect),
-        FillRule::Winding,
-        true,
-        transform,
-    );
+/// Size of the whole paper in pixels.
+pub fn pixel_size(scene: &Scene, px_per_mm: f32) -> (u32, u32) {
+    let px = |mm: f64| (mm as f32 * px_per_mm).round().max(1.0) as u32;
+    (px(scene.width_mm), px(scene.height_mm))
+}
 
-    for layer in DRAW_ORDER {
-        let (Some(shapes), Some(layer_style)) =
-            (scene.layers.get(&layer), style.layers.get(&layer))
-        else {
-            continue;
-        };
-        if !layer_style.visible {
-            continue;
-        }
+enum Ink {
+    Fill(Rgb),
+    Stroke(Rgb, f32),
+}
 
-        for rings in &shapes.areas {
-            let Some(path) = rings_path(rings) else {
-                continue;
+/// A path ready to draw, with its bounds in mm including the line width.
+struct DrawOp {
+    path: Path,
+    paint: Ink,
+    top: f32,
+    bottom: f32,
+}
+
+/// The poster as a list of paths, built once so it can be drawn in strips.
+pub struct Painter {
+    background: Rgb,
+    map_rect: Option<Rect>,
+    ops: Vec<DrawOp>,
+}
+
+impl Painter {
+    pub fn new(scene: &Scene, style: &Style) -> Self {
+        let mut ops = Vec::new();
+        let mut push = |path: Path, paint: Ink| {
+            let bounds = path.bounds();
+            let half = match paint {
+                Ink::Stroke(_, width) => width / 2.0,
+                Ink::Fill(_) => 0.0,
             };
-            if let Some(fill) = layer_style.fill {
-                pixmap.fill_path(
-                    &path,
-                    &paint(fill),
-                    FillRule::EvenOdd,
-                    transform,
-                    Some(&mask),
-                );
+            ops.push(DrawOp {
+                top: bounds.top() - half,
+                bottom: bounds.bottom() + half,
+                path,
+                paint,
+            });
+        };
+
+        for (layer_style, shapes) in drawn_layers(scene, style) {
+            for rings in &shapes.areas {
+                let Some(path) = rings_path(rings) else {
+                    continue;
+                };
+                if let Some(fill) = layer_style.fill {
+                    push(path.clone(), Ink::Fill(fill));
+                }
+                if let Some(color) = layer_style.stroke {
+                    push(path, Ink::Stroke(color, layer_style.width_mm));
+                }
             }
-            if let Some(stroke_color) = layer_style.stroke {
-                pixmap.stroke_path(
-                    &path,
-                    &paint(stroke_color),
-                    &stroke(layer_style.width_mm),
-                    transform,
-                    Some(&mask),
-                );
+
+            if let Some(color) = layer_style.stroke {
+                // One path per batch of lines is much faster than one per
+                // line. Sorting by height first keeps each batch in a band,
+                // so strips can skip the batches they do not touch.
+                let mut lines: Vec<&Vec<Pt>> = shapes.lines.iter().collect();
+                lines.sort_by(|a, b| top_of(a).total_cmp(&top_of(b)));
+                for batch in lines.chunks(2000) {
+                    if let Some(path) = lines_path(batch) {
+                        push(path, Ink::Stroke(color, layer_style.width_mm));
+                    }
+                }
             }
         }
 
-        if let Some(stroke_color) = layer_style.stroke
-            && !shapes.lines.is_empty()
-        {
-            // One path per batch of lines is much faster than one per line.
-            for batch in shapes.lines.chunks(2000) {
-                if let Some(path) = lines_path(batch) {
+        let map = scene.map_rect;
+        Self {
+            background: style.background,
+            map_rect: Rect::from_ltrb(
+                map.min.x as f32,
+                map.min.y as f32,
+                map.max.x as f32,
+                map.max.y as f32,
+            ),
+            ops,
+        }
+    }
+
+    /// Renders `height` pixel rows starting at row `top`.
+    pub fn render_rows(&self, px_per_mm: f32, top: u32, width: u32, height: u32) -> Option<Pixmap> {
+        let mut pixmap = Pixmap::new(width, height)?;
+        pixmap.fill(color(self.background));
+
+        let transform = Transform::from_row(px_per_mm, 0.0, 0.0, px_per_mm, 0.0, -(top as f32));
+        let mut mask = Mask::new(width, height)?;
+        mask.fill_path(
+            &PathBuilder::from_rect(self.map_rect?),
+            FillRule::Winding,
+            true,
+            transform,
+        );
+
+        // Strip edges in mm, with a pixel of slack for anti-aliasing.
+        let strip_top = (top as f32 - 1.0) / px_per_mm;
+        let strip_bottom = (top + height) as f32 / px_per_mm + 1.0 / px_per_mm;
+        for op in &self.ops {
+            if op.bottom < strip_top || op.top > strip_bottom {
+                continue;
+            }
+            match op.paint {
+                Ink::Fill(rgb) => {
+                    pixmap.fill_path(
+                        &op.path,
+                        &paint(rgb),
+                        FillRule::EvenOdd,
+                        transform,
+                        Some(&mask),
+                    );
+                }
+                Ink::Stroke(rgb, width_mm) => {
                     pixmap.stroke_path(
-                        &path,
-                        &paint(stroke_color),
-                        &stroke(layer_style.width_mm),
+                        &op.path,
+                        &paint(rgb),
+                        &stroke(width_mm),
                         transform,
                         Some(&mask),
                     );
                 }
             }
         }
+        Some(pixmap)
     }
-    Some(pixmap)
+}
+
+fn top_of(line: &[Pt]) -> f64 {
+    line.iter().map(|p| p.y).fold(f64::MAX, f64::min)
+}
+
+/// Visible layers in drawing order, with their shapes.
+pub fn drawn_layers<'a>(
+    scene: &'a Scene,
+    style: &'a Style,
+) -> impl Iterator<Item = (&'a LayerStyle, &'a LayerShapes)> {
+    DRAW_ORDER.into_iter().filter_map(|layer| {
+        let layer_style = style.layers.get(&layer)?;
+        let shapes = scene.layers.get(&layer)?;
+        layer_style.visible.then_some((layer_style, shapes))
+    })
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -106,7 +180,7 @@ fn stroke(width_mm: f32) -> Stroke {
     }
 }
 
-fn lines_path(lines: &[Vec<Pt>]) -> Option<Path> {
+fn lines_path(lines: &[&Vec<Pt>]) -> Option<Path> {
     let mut builder = PathBuilder::new();
     for line in lines {
         let mut points = line.iter();
@@ -170,6 +244,54 @@ mod tests {
         // The road runs along y = 35 mm (the center), 0.55 mm wide.
         assert!(at(250, 350) < 60, "road should be dark");
         assert_eq!(at(250, 100), 255, "background should be white");
+    }
+
+    #[test]
+    fn strips_match_the_whole_image() {
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        (canvas.width_mm, canvas.height_mm) = (50.0, 70.0);
+        let p = |lat, lon| LatLon { lat, lon };
+        let data = MapData {
+            features: vec![
+                Feature {
+                    id: ElementId::Way(1),
+                    layer: Layer::Road(RoadClass::Primary),
+                    geometry: Geometry::Line(vec![p(44.99, -93.01), p(45.01, -92.99)]),
+                },
+                Feature {
+                    id: ElementId::Way(2),
+                    layer: Layer::WaterArea,
+                    geometry: Geometry::Area(vec![vec![
+                        p(44.995, -93.005),
+                        p(44.995, -92.995),
+                        p(45.005, -92.995),
+                        p(44.995, -93.005),
+                    ]]),
+                },
+            ],
+        };
+        let scene = Scene::build(&data, &canvas);
+        let style = Style::classic();
+        let whole = render(&scene, &style, 10.0).unwrap();
+        let painter = Painter::new(&scene, &style);
+        let mut rows = Vec::new();
+        for top in (0..700).step_by(64) {
+            let height = 64.min(700 - top);
+            let strip = painter.render_rows(10.0, top, 500, height).unwrap();
+            rows.extend_from_slice(strip.data());
+        }
+        assert_eq!(rows.len(), whole.data().len());
+        let diffs: Vec<u8> = rows
+            .iter()
+            .zip(whole.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .filter(|d| *d > 0)
+            .collect();
+        let max = diffs.iter().max().copied().unwrap_or(0);
+        // Shifting the transform changes anti-aliasing rounding a little at
+        // edges; a missing or cut shape would differ by far more.
+        assert!(max <= 32, "{} bytes differ, by up to {max}", diffs.len());
+        assert!(diffs.len() < rows.len() / 1000, "{} bytes differ", diffs.len());
     }
 
     /// Renders the tile cached by `downloads_a_real_tile` to a PNG given in
