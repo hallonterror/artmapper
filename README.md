@@ -20,7 +20,7 @@ cargo run --release
 ## Status
 
 - [x] M0 – map you can pan and zoom, place search, coordinate entry
-- [ ] M1 – poster canvas
+- [x] M1 – poster canvas
 - [ ] M2 – vector data
 - [ ] M3 – styling and layer toggles
 - [ ] M4 – export (SVG, PDF, PNG)
