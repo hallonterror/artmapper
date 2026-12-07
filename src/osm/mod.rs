@@ -1,5 +1,6 @@
 //! OpenStreetMap data: the feature model, tag classification and download.
 
+pub mod geofabrik;
 pub mod local;
 pub mod multipolygon;
 pub mod overpass;
