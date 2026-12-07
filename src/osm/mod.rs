@@ -1,6 +1,7 @@
 //! OpenStreetMap data: the feature model, tag classification and download.
 
 pub mod multipolygon;
+pub mod overpass;
 
 use std::collections::{HashMap, HashSet};
 
