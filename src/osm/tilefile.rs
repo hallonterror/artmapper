@@ -68,11 +68,11 @@ fn decode(line: &StoredLine) -> Vec<LatLon> {
         .collect()
 }
 
-pub fn to_bytes(features: &[Feature]) -> Result<Vec<u8>, String> {
+pub fn to_bytes<'a>(features: impl IntoIterator<Item = &'a Feature>) -> Result<Vec<u8>, String> {
     let file = TileFile {
         version: FORMAT_VERSION,
         features: features
-            .iter()
+            .into_iter()
             .map(|f| {
                 let (is_area, parts) = match &f.geometry {
                     Geometry::Line(points) => (false, vec![encode(points)]),
@@ -115,7 +115,10 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Vec<Feature>, String> {
 }
 
 /// Writes a tile atomically, so a crash never leaves half a file behind.
-pub fn write(path: &Path, features: &[Feature]) -> Result<(), String> {
+pub fn write<'a>(
+    path: &Path,
+    features: impl IntoIterator<Item = &'a Feature>,
+) -> Result<(), String> {
     let bytes = to_bytes(features)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

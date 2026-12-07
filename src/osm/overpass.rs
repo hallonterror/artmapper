@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::multipolygon::{assemble_rings, is_closed};
 use super::{ElementId, Feature, Geometry, LatLon, Tags, classify};
@@ -20,7 +20,7 @@ const MAX_RESPONSE_BYTES: u64 = 512 * 1024 * 1024;
 const RETRIES: u32 = 4;
 
 /// A tile on the global download grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TileKey {
     pub lat_index: i32,
     pub lon_index: i32,
