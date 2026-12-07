@@ -4,7 +4,7 @@ use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
 use crate::overlay;
 use crate::style::Style;
-use crate::style_ui::style_ui;
+use crate::style_ui::{layer_toggle_menu, style_ui};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -358,6 +358,7 @@ impl ArtMapperApp {
                 &canvas_label(&self.canvas),
             );
             draw_attribution(ui, response.rect);
+            response.context_menu(|ui| layer_toggle_menu(ui, &mut self.style));
         });
     }
 
@@ -402,6 +403,13 @@ impl ArtMapperApp {
             &canvas_label(&self.canvas),
         );
         draw_attribution(ui, rect);
+        ui.interact(
+            rect,
+            ui.scope_id().with("poster-preview"),
+            egui::Sense::click(),
+        )
+        .on_hover_text("Right-click to show or hide layers")
+        .context_menu(|ui| layer_toggle_menu(ui, &mut self.style));
     }
 }
 

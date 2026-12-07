@@ -57,6 +57,21 @@ pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     }
 }
 
+/// Right-click menu with a visibility checkbox per layer.
+pub fn layer_toggle_menu(ui: &mut egui::Ui, style: &mut Style) {
+    for (index, (heading, layers)) in GROUPS.iter().enumerate() {
+        if index > 0 {
+            ui.separator();
+        }
+        ui.weak(*heading);
+        for layer in *layers {
+            if let Some(layer_style) = style.layers.get_mut(layer) {
+                ui.checkbox(&mut layer_style.visible, layer.label());
+            }
+        }
+    }
+}
+
 fn layer_row(ui: &mut egui::Ui, layer: Layer, style: &mut LayerStyle) {
     ui.checkbox(&mut style.visible, layer.label());
     if !style.visible {
