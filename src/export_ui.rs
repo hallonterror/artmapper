@@ -1,7 +1,7 @@
 //! The "Export" section of the side panel. Exports run on a background
 //! thread; a big PNG can take a while.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 
@@ -33,13 +33,15 @@ impl Default for ExportPanel {
 }
 
 impl ExportPanel {
-    /// `data` is the map data for the poster, once it has loaded.
+    /// `project` is where the project was last saved or opened from, and
+    /// `data` the map data for the poster, once it has loaded.
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
         canvas: &PosterCanvas,
         style: &Style,
         finish: &Finish,
+        project: Option<&Path>,
         data: Option<Arc<MapData>>,
     ) {
         if let Some(rx) = &self.running
@@ -97,7 +99,7 @@ impl ExportPanel {
                 && let Some(data) = data
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter(self.format.name(), &[self.format.extension()])
-                    .set_file_name(default_name(canvas, finish, self.format))
+                    .set_file_name(default_name(canvas, finish, project, self.format))
                     .save_file()
             {
                 self.start(
@@ -152,10 +154,18 @@ fn image_size(canvas: &PosterCanvas, dpi: u32) -> (u32, u32) {
     (px(canvas.width_mm), px(canvas.height_mm))
 }
 
-/// From the caption's title and detail, "minneapolis-minnesota.pdf"; the
-/// coordinates in the subtitle are left out. Without a caption,
-/// "poster-50x70cm.pdf".
-fn default_name(canvas: &PosterCanvas, finish: &Finish, format: Format) -> String {
+/// The saved project's name, "twin-cities.artmap" → "twin-cities.pdf".
+/// Else from the caption's title and detail, "minneapolis-minnesota.pdf",
+/// leaving out the coordinates in the subtitle. Else "poster-50x70cm.pdf".
+fn default_name(
+    canvas: &PosterCanvas,
+    finish: &Finish,
+    project: Option<&Path>,
+    format: Format,
+) -> String {
+    if let Some(stem) = project.and_then(Path::file_stem) {
+        return format!("{}.{}", stem.to_string_lossy(), format.extension());
+    }
     let caption = &finish.caption;
     let words: Vec<String> = [&caption.title, &caption.detail]
         .iter()
@@ -185,19 +195,27 @@ mod tests {
         (canvas.width_mm, canvas.height_mm) = (500.0, 700.0);
         let mut finish = Finish::default();
         assert_eq!(
-            default_name(&canvas, &finish, Format::Pdf),
+            default_name(&canvas, &finish, None, Format::Pdf),
             "poster-50x70cm.pdf"
         );
         finish.caption.title = "SAINT PAUL".into();
         finish.caption.subtitle = "44.9537° N · 93.0900° W".into();
         finish.caption.detail = "Minnesota, USA".into();
         assert_eq!(
-            default_name(&canvas, &finish, Format::Svg),
+            default_name(&canvas, &finish, None, Format::Svg),
             "saint-paul-minnesota-usa.svg"
         );
         finish.caption.title = "GÖTEBORG".into();
         finish.caption.detail.clear();
-        assert_eq!(default_name(&canvas, &finish, Format::Png), "göteborg.png");
+        assert_eq!(
+            default_name(&canvas, &finish, None, Format::Png),
+            "göteborg.png"
+        );
+        let project = Path::new("/posters/Twin Cities.artmap");
+        assert_eq!(
+            default_name(&canvas, &finish, Some(project), Format::Pdf),
+            "Twin Cities.pdf"
+        );
         assert_eq!(image_size(&canvas, 300), (5906, 8268));
     }
 }

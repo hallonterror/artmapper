@@ -362,6 +362,53 @@ mod tests {
     use crate::canvas::PosterCanvas;
     use crate::osm::{ElementId, Feature, Geometry, LatLon, MapData, RoadClass};
 
+    /// The preview draws the map once and lays the caption, border and
+    /// fades over it; that must look like the full poster.
+    #[test]
+    fn map_plus_overlay_matches_the_full_render() {
+        use crate::finish::{BackdropShape, Finish, decorations};
+        let scene = crate::export::tests::sample_scene();
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        (canvas.width_mm, canvas.height_mm) = (50.0, 70.0);
+        let style = Style::classic();
+        let mut finish = Finish::default();
+        finish.caption.title = "TEST".into();
+        finish.edges.on = true;
+        finish.backdrop.shape = BackdropShape::Glow;
+        let decor = decorations(&canvas, &style, &finish);
+        let px = 8.0;
+        let full = render(&scene.clone().finished(decor.clone()), &style, px).unwrap();
+        let mut layered = render(&scene, &style, px).unwrap();
+        let (w, h) = (layered.width(), layered.height());
+        let overlay = Painter::overlay(&Scene::empty(&canvas).finished(decor), &style)
+            .render_rows(px, 0, w, h)
+            .unwrap();
+        layered.draw_pixmap(
+            0,
+            0,
+            overlay.as_ref(),
+            &tiny_skia::PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        // Only pixels cut by the map's own edge may differ: there the
+        // edge's anti-aliasing applies twice.
+        let m = canvas.layout().map;
+        let on_edge = |p: f64, lo: f64, hi: f64| {
+            (p - lo * f64::from(px)).abs() < 1.0 || (p - hi * f64::from(px)).abs() < 1.0
+        };
+        for (i, (a, b)) in full.data().iter().zip(layered.data()).enumerate() {
+            let (x, y) = (
+                f64::from((i / 4) as u32 % w) + 0.5,
+                f64::from((i / 4) as u32 / w) + 0.5,
+            );
+            assert!(
+                a.abs_diff(*b) <= 3 || on_edge(x, m.min.x, m.max.x) || on_edge(y, m.min.y, m.max.y),
+                "pixel {x}, {y} differs: {a} vs {b}"
+            );
+        }
+    }
+
     #[test]
     fn draws_a_road_across_the_middle() {
         let mut canvas = PosterCanvas::new(45.0, -93.0);

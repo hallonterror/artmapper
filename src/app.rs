@@ -455,8 +455,14 @@ impl eframe::App for ArtMapperApp {
                                 Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
                                 _ => None,
                             };
-                            self.export_panel
-                                .ui(ui, &self.canvas, &self.style, &self.finish, data);
+                            self.export_panel.ui(
+                                ui,
+                                &self.canvas,
+                                &self.style,
+                                &self.finish,
+                                self.project_path.as_deref(),
+                                data,
+                            );
                         });
                     ui.separator();
                     egui::CollapsingHeader::new("Map data")
@@ -533,7 +539,6 @@ impl ArtMapperApp {
             let key = PreviewKey {
                 canvas: self.canvas.clone(),
                 style: self.style.clone(),
-                finish: self.finish.clone(),
                 px_per_mm: frame.width() * pixels_per_point / self.canvas.width_mm as f32,
                 data: Arc::as_ptr(&data) as usize,
             };
@@ -543,6 +548,10 @@ impl ArtMapperApp {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             ui.painter()
                 .image(texture.id(), frame, uv, egui::Color32::WHITE);
+            // Caption, border and fades on top, as on the map view: cheap
+            // to redraw, so their controls respond at once.
+            self.frame_overlay
+                .paint(ui, frame, &self.canvas, &self.style, &self.finish);
         }
 
         overlay::paint_frame(ui, rect, frame, &canvas_label(&self.canvas));
