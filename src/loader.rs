@@ -260,6 +260,6 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "timed out rendering");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert_eq!(preview.texture.as_ref().unwrap().size(), [600, 800]);
+        assert_eq!(preview.texture.as_ref().unwrap().resolution(), [600, 800]);
     }
 }

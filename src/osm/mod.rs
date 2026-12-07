@@ -5,6 +5,8 @@ pub mod overpass;
 
 use std::collections::{HashMap, HashSet};
 
+use serde::{Deserialize, Serialize};
+
 /// A geographic point in degrees.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LatLon {
@@ -25,7 +27,6 @@ pub enum RoadClass {
 }
 
 impl RoadClass {
-    #[cfg(test)]
     pub const ALL: [RoadClass; 7] = [
         RoadClass::Motorway,
         RoadClass::Primary,
@@ -35,6 +36,18 @@ impl RoadClass {
         RoadClass::Service,
         RoadClass::Path,
     ];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Motorway => "motorway",
+            Self::Primary => "primary",
+            Self::Secondary => "secondary",
+            Self::Tertiary => "tertiary",
+            Self::Residential => "residential",
+            Self::Service => "service",
+            Self::Path => "path",
+        }
+    }
 
     fn from_highway(value: &str) -> Option<Self> {
         Some(match value {
@@ -53,7 +66,10 @@ impl RoadClass {
 }
 
 /// What a feature is, which decides how it is drawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// Stored in project files as a short key such as `"road.primary"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
 pub enum Layer {
     /// Lakes, ponds, river areas.
     WaterArea,
@@ -68,6 +84,49 @@ pub enum Layer {
 }
 
 impl Layer {
+    pub fn key(self) -> String {
+        match self {
+            Layer::WaterArea => "water".into(),
+            Layer::Waterway => "waterway".into(),
+            Layer::Park => "park".into(),
+            Layer::BuiltUp => "built_up".into(),
+            Layer::Road(class) => format!("road.{}", class.key()),
+            Layer::Railway => "railway".into(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Some(match key {
+            "water" => Layer::WaterArea,
+            "waterway" => Layer::Waterway,
+            "park" => Layer::Park,
+            "built_up" => Layer::BuiltUp,
+            "railway" => Layer::Railway,
+            _ => {
+                let class = key.strip_prefix("road.")?;
+                Layer::Road(*RoadClass::ALL.iter().find(|c| c.key() == class)?)
+            }
+        })
+    }
+
+    /// Name shown in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Layer::WaterArea => "Lakes and rivers",
+            Layer::Waterway => "Streams and canals",
+            Layer::Park => "Parks and woods",
+            Layer::BuiltUp => "Built-up areas",
+            Layer::Road(RoadClass::Motorway) => "Motorways",
+            Layer::Road(RoadClass::Primary) => "Main roads",
+            Layer::Road(RoadClass::Secondary) => "Secondary roads",
+            Layer::Road(RoadClass::Tertiary) => "Minor through roads",
+            Layer::Road(RoadClass::Residential) => "Residential streets",
+            Layer::Road(RoadClass::Service) => "Service roads",
+            Layer::Road(RoadClass::Path) => "Paths and trails",
+            Layer::Railway => "Railways",
+        }
+    }
+
     /// Whether the layer is made of closed areas (as opposed to lines).
     pub fn is_area(self) -> bool {
         matches!(self, Layer::WaterArea | Layer::Park | Layer::BuiltUp)
@@ -112,6 +171,20 @@ impl MapData {
             .cloned()
             .collect();
         Self { features }
+    }
+}
+
+impl From<Layer> for String {
+    fn from(layer: Layer) -> Self {
+        layer.key()
+    }
+}
+
+impl TryFrom<String> for Layer {
+    type Error = String;
+
+    fn try_from(key: String) -> Result<Self, Self::Error> {
+        Layer::from_key(&key).ok_or_else(|| format!("unknown layer \"{key}\""))
     }
 }
 
@@ -220,6 +293,23 @@ mod tests {
             Some(Layer::BuiltUp)
         );
         assert_eq!(classify(&tags(&[("building", "yes")])), None);
+    }
+
+    #[test]
+    fn layer_keys_round_trip() {
+        let all = [
+            Layer::WaterArea,
+            Layer::Waterway,
+            Layer::Park,
+            Layer::BuiltUp,
+            Layer::Railway,
+        ]
+        .into_iter()
+        .chain(RoadClass::ALL.map(Layer::Road));
+        for layer in all {
+            assert_eq!(Layer::from_key(&layer.key()), Some(layer));
+        }
+        assert_eq!(Layer::from_key("road.unknown"), None);
     }
 
     #[test]
