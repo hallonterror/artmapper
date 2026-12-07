@@ -91,6 +91,10 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 - **Detail reduction:** shapes are simplified (Douglas–Peucker) with a tolerance tied
   to the poster scale, tiny polygons are dropped, and minor road classes are hidden
   automatically when the scale is very small.
+- Downloads use 0.1° tiles on a global grid (about 11 × 8 km at the Twin Cities),
+  two at a time. A dense downtown tile is about 23 MB and takes over a minute on
+  Overpass, so a whole new metro area takes several minutes the first time; tiles
+  are cached on disk after that.
 - For large areas, a Geofabrik `.osm.pbf` extract (Minnesota, about 150 MB) can be read
   with `osmpbf` instead of using Overpass.
 
