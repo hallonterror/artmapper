@@ -193,10 +193,20 @@ pub type Tags = HashMap<String, String>;
 
 /// Decides which layer an element belongs to, or `None` to skip it.
 pub fn classify(tags: &Tags) -> Option<Layer> {
-    let tag = |key: &str| tags.get(key).map(String::as_str);
+    classify_with(|key| tags.get(key).map(String::as_str))
+}
 
+/// Like [`classify`], reading tags through a lookup function so callers
+/// need not build a map.
+pub fn classify_with<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> Option<Layer> {
     if let Some(highway) = tag("highway") {
-        if tag("area") == Some("yes") {
+        let skipped = tag("area") == Some("yes")
+            || matches!(tag("footway"), Some("sidewalk" | "crossing"))
+            || matches!(
+                tag("service"),
+                Some("driveway" | "parking_aisle" | "drive-through")
+            );
+        if skipped {
             return None;
         }
         return RoadClass::from_highway(highway).map(Layer::Road);
@@ -264,6 +274,14 @@ mod tests {
             Some(Layer::Road(RoadClass::Path))
         );
         assert_eq!(classify(&tags(&[("highway", "proposed")])), None);
+        assert_eq!(
+            classify(&tags(&[("highway", "footway"), ("footway", "sidewalk")])),
+            None
+        );
+        assert_eq!(
+            classify(&tags(&[("highway", "service"), ("service", "driveway")])),
+            None
+        );
         assert_eq!(
             classify(&tags(&[("highway", "pedestrian"), ("area", "yes")])),
             None
