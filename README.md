@@ -1,0 +1,30 @@
+# ArtMapper
+
+A desktop app for designing minimalist map posters from OpenStreetMap data.
+See [PLAN.md](PLAN.md) for the design and milestones.
+
+## Running
+
+Requires Rust (stable). With Homebrew's `rustup`, put its tools on your `PATH`:
+
+```bash
+echo 'export PATH="/opt/homebrew/opt/rustup/bin:$PATH"' >> ~/.zshrc
+```
+
+Then:
+
+```bash
+cargo run --release
+```
+
+## Status
+
+- [x] M0 – map you can pan and zoom, place search, coordinate entry
+- [ ] M1 – poster canvas
+- [ ] M2 – vector data
+- [ ] M3 – styling and layer toggles
+- [ ] M4 – export (SVG, PDF, PNG)
+- [ ] M5 – fade, borders, caption
+- [ ] M6 – large areas
+
+Map data © OpenStreetMap contributors.
