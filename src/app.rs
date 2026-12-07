@@ -1,3 +1,4 @@
+use crate::geocode::{Geocoder, Place, parse_coordinates};
 use eframe::egui;
 use walkers::{HttpOptions, HttpTiles, Map, MapMemory, Position, lat_lon, sources::OpenStreetMap};
 
@@ -15,6 +16,10 @@ pub const USER_AGENT: &str = concat!(
 pub struct ArtMapperApp {
     tiles: HttpTiles,
     map_memory: MapMemory,
+    geocoder: Geocoder,
+    query: String,
+    results: Vec<Place>,
+    message: Option<String>,
 }
 
 impl ArtMapperApp {
@@ -26,6 +31,87 @@ impl ArtMapperApp {
         Self {
             tiles: HttpTiles::with_options(OpenStreetMap, http_options(), cc.egui_ctx.clone()),
             map_memory,
+            geocoder: Geocoder::new(USER_AGENT),
+            query: String::new(),
+            results: Vec::new(),
+            message: None,
+        }
+    }
+
+    fn go_to(&mut self, lat: f64, lon: f64, zoom: f64) {
+        self.map_memory.center_at(lat_lon(lat, lon));
+        let _ = self.map_memory.set_zoom(zoom);
+    }
+
+    fn submit_query(&mut self, ctx: &egui::Context) {
+        let query = self.query.trim().to_owned();
+        if query.is_empty() {
+            return;
+        }
+        if let Some((lat, lon)) = parse_coordinates(&query) {
+            self.results.clear();
+            self.message = None;
+            self.go_to(lat, lon, self.map_memory.zoom());
+        } else {
+            self.message = None;
+            self.geocoder.search(query, ctx.clone());
+        }
+    }
+
+    fn receive_results(&mut self) {
+        while let Some(result) = self.geocoder.poll() {
+            match result {
+                Ok(places) if places.is_empty() => {
+                    self.results.clear();
+                    self.message = Some("No places found.".to_owned());
+                }
+                Ok(places) => {
+                    let first = &places[0];
+                    self.go_to(first.lat, first.lon, first.zoom);
+                    self.results = places;
+                    self.message = None;
+                }
+                Err(err) => self.message = Some(err),
+            }
+        }
+    }
+
+    fn search_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label("Find a place or enter \"lat, lon\"");
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut self.query)
+                .hint_text("Minneapolis, MN")
+                .desired_width(f32::INFINITY),
+        );
+        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.horizontal(|ui| {
+            let clicked = ui
+                .add_enabled(!self.geocoder.is_busy(), egui::Button::new("Search"))
+                .clicked();
+            if self.geocoder.is_busy() {
+                ui.spinner();
+            }
+            if (entered || clicked) && !self.geocoder.is_busy() {
+                self.submit_query(ui.ctx());
+            }
+        });
+
+        if let Some(message) = &self.message {
+            ui.colored_label(ui.visuals().warn_fg_color, message);
+        }
+
+        let mut chosen = None;
+        for (index, place) in self.results.iter().enumerate() {
+            if ui
+                .add(egui::Button::new(&place.name).wrap().frame(false))
+                .on_hover_text(format!("{:.5}, {:.5}", place.lat, place.lon))
+                .clicked()
+            {
+                chosen = Some(index);
+            }
+        }
+        if let Some(place) = chosen.map(|i| self.results[i].clone()) {
+            self.go_to(place.lat, place.lon, place.zoom);
         }
     }
 
@@ -50,6 +136,7 @@ fn http_options() -> HttpOptions {
 
 impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.receive_results();
         let center = self.center();
         let zoom = self.map_memory.zoom();
 
@@ -59,6 +146,8 @@ impl eframe::App for ArtMapperApp {
             .show(ui, |ui| {
                 ui.heading("ArtMapper");
                 ui.separator();
+                self.search_ui(ui);
+                ui.separator();
                 ui.label(format!("Center: {:.5}, {:.5}", center.y(), center.x()));
                 ui.label(format!("Zoom: {zoom:.1}"));
             });
@@ -66,12 +155,14 @@ impl eframe::App for ArtMapperApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                Map::new(Some(&mut self.tiles), &mut self.map_memory, start_position()).show(
-                    ui,
-                    |ui, response, _projector, _memory| {
-                        draw_attribution(ui, response.rect);
-                    },
-                );
+                Map::new(
+                    Some(&mut self.tiles),
+                    &mut self.map_memory,
+                    start_position(),
+                )
+                .show(ui, |ui, response, _projector, _memory| {
+                    draw_attribution(ui, response.rect);
+                });
             });
     }
 }
