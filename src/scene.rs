@@ -82,6 +82,7 @@ impl Scene {
         }
     }
 
+    #[cfg(test)]
     pub fn point_count(&self) -> usize {
         self.layers
             .values()

@@ -1,7 +1,12 @@
 use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
 use crate::geocode::{Geocoder, Place, parse_coordinates};
+use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
+use crate::osm::overpass::tiles_covering;
 use crate::overlay;
+use crate::style::Style;
 use eframe::egui;
+use std::path::PathBuf;
+use std::sync::Arc;
 use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Position, Projector, lat_lon, sources::OpenStreetMap,
 };
@@ -26,6 +31,18 @@ pub struct ArtMapperApp {
     message: Option<String>,
     /// The poster. Its center and scale follow the map view every frame.
     canvas: PosterCanvas,
+    mode: Mode,
+    style: Style,
+    tile_store: TileStore,
+    preview: PreviewRenderer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Placing the poster: pan and zoom the map under the frame.
+    Place,
+    /// Looking at the rendered poster.
+    Preview,
 }
 
 impl ArtMapperApp {
@@ -42,6 +59,10 @@ impl ArtMapperApp {
             results: Vec::new(),
             message: None,
             canvas: PosterCanvas::new(START.0, START.1),
+            mode: Mode::Place,
+            style: Style::classic(),
+            tile_store: TileStore::new(cache_dir(), USER_AGENT),
+            preview: PreviewRenderer::default(),
         }
     }
 
@@ -134,9 +155,11 @@ impl ArtMapperApp {
         let slider = egui::Slider::new(&mut meters_per_mm, 1.0..=2000.0)
             .logarithmic(true)
             .show_value(false);
+        let placing = self.mode == Mode::Place;
         if ui
-            .add(slider)
+            .add_enabled(placing, slider)
             .on_hover_text("Same as zooming the map")
+            .on_disabled_hover_text("Go back to the map to change the scale")
             .changed()
         {
             // Halving metres per millimetre means zooming in one level.
@@ -159,7 +182,57 @@ impl ArtMapperApp {
             "Center: {:.5}, {:.5}",
             canvas.center_lat, canvas.center_lon
         ));
-        ui.weak("Pan and zoom the map to place it in the frame.");
+        if placing {
+            ui.weak("Pan and zoom the map to place it in the frame.");
+        }
+    }
+
+    fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>) {
+        match self.mode {
+            Mode::Place => {
+                if ui
+                    .add(egui::Button::new("Preview poster").min_size(egui::vec2(140.0, 28.0)))
+                    .on_hover_text("Download map data for the frame and draw the poster")
+                    .clicked()
+                {
+                    self.tile_store.retry();
+                    self.mode = Mode::Preview;
+                }
+            }
+            Mode::Preview => {
+                if ui
+                    .add(egui::Button::new("Back to map").min_size(egui::vec2(140.0, 28.0)))
+                    .clicked()
+                {
+                    self.mode = Mode::Place;
+                }
+            }
+        }
+
+        match status {
+            Some(TileStatus::Loading { done, total }) => {
+                ui.add(
+                    egui::ProgressBar::new(*done as f32 / (*total).max(1) as f32)
+                        .text(format!("Map data: {done} of {total} tiles")),
+                );
+                ui.weak("Areas load once and are cached. A new city can take a few minutes.");
+            }
+            Some(TileStatus::Failed) => {
+                for error in &self.tile_store.errors {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                if ui.button("Try again").clicked() {
+                    self.tile_store.retry();
+                }
+            }
+            Some(TileStatus::Ready(_)) if self.preview.is_rendering() => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Drawing…");
+                });
+            }
+            _ => {}
+        }
     }
 
     fn search_ui(&mut self, ui: &mut egui::Ui) {
@@ -206,11 +279,15 @@ fn start_position() -> Position {
     lat_lon(START.0, START.1)
 }
 
+fn cache_dir() -> PathBuf {
+    directories::ProjectDirs::from("", "", "ArtMapper")
+        .map(|dirs| dirs.cache_dir().to_path_buf())
+        .unwrap_or_else(|| std::env::temp_dir().join("ArtMapper"))
+}
+
 fn http_options() -> HttpOptions {
-    let cache = directories::ProjectDirs::from("", "", "ArtMapper")
-        .map(|dirs| dirs.cache_dir().join("tiles"));
     HttpOptions {
-        cache,
+        cache: Some(cache_dir().join("tiles")),
         user_agent: Some(walkers::HeaderValue::from_static(USER_AGENT)),
         ..Default::default()
     }
@@ -220,42 +297,87 @@ impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_results();
 
+        let status = (self.mode == Mode::Preview).then(|| {
+            let b = self.canvas.bounds();
+            let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+            self.tile_store.request(tiles, ui.ctx())
+        });
+
         egui::Panel::left("controls")
             .resizable(true)
             .default_size(280.0)
             .show(ui, |ui| {
                 ui.heading("ArtMapper");
                 ui.separator();
-                self.search_ui(ui);
+                ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
                 ui.separator();
                 self.canvas_ui(ui);
+                ui.separator();
+                self.mode_ui(ui, status.as_ref());
             });
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ui, |ui| {
-                Map::new(
-                    Some(&mut self.tiles),
-                    &mut self.map_memory,
-                    start_position(),
-                )
-                .show(ui, |ui, response, projector, _memory| {
-                    let frame = overlay::frame_layout(
-                        response.rect,
-                        self.canvas.width_mm,
-                        self.canvas.height_mm,
-                    );
-                    sync_canvas_with_view(&mut self.canvas, projector, frame);
-                    overlay::paint_frame(
-                        ui,
-                        response.rect,
-                        frame,
-                        self.canvas.caption,
-                        &canvas_label(&self.canvas),
-                    );
-                    draw_attribution(ui, response.rect);
-                });
+            .show(ui, |ui| match self.mode {
+                Mode::Place => self.place_view(ui),
+                Mode::Preview => self.preview_view(ui, status),
             });
+    }
+}
+
+impl ArtMapperApp {
+    fn place_view(&mut self, ui: &mut egui::Ui) {
+        Map::new(
+            Some(&mut self.tiles),
+            &mut self.map_memory,
+            start_position(),
+        )
+        .show(ui, |ui, response, projector, _memory| {
+            let frame =
+                overlay::frame_layout(response.rect, self.canvas.width_mm, self.canvas.height_mm);
+            sync_canvas_with_view(&mut self.canvas, projector, frame);
+            overlay::paint_frame(
+                ui,
+                response.rect,
+                frame,
+                self.canvas.caption,
+                &canvas_label(&self.canvas),
+            );
+            draw_attribution(ui, response.rect);
+        });
+    }
+
+    fn preview_view(&mut self, ui: &mut egui::Ui, status: Option<TileStatus>) {
+        let rect = ui.max_rect();
+        ui.painter()
+            .rect_filled(rect, 0.0, egui::Color32::from_gray(60));
+        let frame = overlay::frame_layout(rect, self.canvas.width_mm, self.canvas.height_mm);
+        ui.painter().rect_filled(frame, 0.0, egui::Color32::WHITE);
+
+        if let Some(TileStatus::Ready(data)) = status {
+            let pixels_per_point = ui.ctx().pixels_per_point();
+            let key = PreviewKey {
+                canvas: self.canvas.clone(),
+                style: self.style.clone(),
+                px_per_mm: frame.width() * pixels_per_point / self.canvas.width_mm as f32,
+                data: Arc::as_ptr(&data) as usize,
+            };
+            self.preview.update(key, data, ui.ctx());
+        }
+        if let Some(texture) = &self.preview.texture {
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter()
+                .image(texture.id(), frame, uv, egui::Color32::WHITE);
+        }
+
+        overlay::paint_frame(
+            ui,
+            rect,
+            frame,
+            self.canvas.caption,
+            &canvas_label(&self.canvas),
+        );
+        draw_attribution(ui, rect);
     }
 }
 

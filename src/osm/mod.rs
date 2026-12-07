@@ -25,6 +25,7 @@ pub enum RoadClass {
 }
 
 impl RoadClass {
+    #[cfg(test)]
     pub const ALL: [RoadClass; 7] = [
         RoadClass::Motorway,
         RoadClass::Primary,

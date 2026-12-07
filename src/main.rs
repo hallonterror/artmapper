@@ -2,6 +2,7 @@ mod app;
 mod canvas;
 mod geocode;
 mod geom;
+mod loader;
 mod osm;
 mod overlay;
 mod render;

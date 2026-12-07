@@ -72,11 +72,6 @@ fn cache_path(cache_dir: &Path, tile: TileKey) -> PathBuf {
         .join(format!("{}_{}.json", tile.lat_index, tile.lon_index))
 }
 
-/// Whether a tile is already on disk.
-pub fn is_cached(cache_dir: &Path, tile: TileKey) -> bool {
-    cache_path(cache_dir, tile).exists()
-}
-
 /// Loads a tile from the disk cache, or downloads and caches it.
 pub fn load_tile(
     cache_dir: &Path,
@@ -84,11 +79,11 @@ pub fn load_tile(
     user_agent: &str,
 ) -> Result<Vec<Feature>, String> {
     let path = cache_path(cache_dir, tile);
-    if let Ok(bytes) = std::fs::read(&path) {
-        if let Ok(features) = parse(&bytes) {
-            return Ok(features);
-        }
-        // A corrupt cache file is downloaded again.
+    // A corrupt cache file is downloaded again.
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(features) = parse(&bytes)
+    {
+        return Ok(features);
     }
 
     let bytes = download(tile, user_agent)?;
