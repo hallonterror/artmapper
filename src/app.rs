@@ -1,4 +1,4 @@
-use crate::canvas::{Mercator, PosterCanvas};
+use crate::canvas::{Mercator, PAPER_PRESETS, PosterCanvas};
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::overlay;
 use eframe::egui;
@@ -55,6 +55,7 @@ impl ArtMapperApp {
     fn go_to(&mut self, lat: f64, lon: f64, zoom: f64) {
         self.map_memory.center_at(lat_lon(lat, lon));
         let _ = self.map_memory.set_zoom(zoom);
+        self.fit_canvas = true;
     }
 
     fn submit_query(&mut self, ctx: &egui::Context) {
@@ -88,6 +89,87 @@ impl ArtMapperApp {
                 Err(err) => self.message = Some(err),
             }
         }
+    }
+
+    fn canvas_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Poster");
+        let canvas = &mut self.canvas;
+
+        let preset = canvas.preset_index();
+        let selected = preset.map_or("Custom", |i| PAPER_PRESETS[i].0);
+        egui::ComboBox::from_label("Paper")
+            .selected_text(selected)
+            .show_ui(ui, |ui| {
+                for (index, &(name, short, long)) in PAPER_PRESETS.iter().enumerate() {
+                    if ui.selectable_label(preset == Some(index), name).clicked() {
+                        canvas.set_paper(short, long);
+                    }
+                }
+            });
+
+        ui.horizontal(|ui| {
+            let mut width_cm = canvas.width_mm / 10.0;
+            let mut height_cm = canvas.height_mm / 10.0;
+            let mut changed = ui.add(cm_drag_value(&mut width_cm)).changed();
+            ui.label("×");
+            changed |= ui.add(cm_drag_value(&mut height_cm)).changed();
+            if changed {
+                canvas.width_mm = width_cm * 10.0;
+                canvas.height_mm = height_cm * 10.0;
+            }
+        });
+
+        ui.horizontal(|ui| {
+            let landscape = canvas.is_landscape();
+            if ui.selectable_label(!landscape, "Portrait").clicked() && landscape {
+                canvas.rotate_paper();
+            }
+            if ui.selectable_label(landscape, "Landscape").clicked() && !landscape {
+                canvas.rotate_paper();
+            }
+        });
+
+        ui.add_space(4.0);
+        ui.label("Scale");
+        ui.add(
+            egui::Slider::new(&mut canvas.meters_per_mm, 1.0..=2000.0)
+                .logarithmic(true)
+                .show_value(false),
+        );
+        let (ground_w, ground_h) = canvas.ground_size_m();
+        ui.label(format!(
+            "1 cm = {} m  ·  1:{}",
+            format_number(canvas.meters_per_mm * 10.0),
+            format_number(canvas.scale_denominator())
+        ));
+        ui.label(format!(
+            "Area: {:.1} × {:.1} km",
+            ground_w / 1000.0,
+            ground_h / 1000.0
+        ));
+        ui.label(format!(
+            "Center: {:.5}, {:.5}",
+            canvas.center_lat, canvas.center_lon
+        ));
+
+        ui.horizontal(|ui| {
+            if ui
+                .button("Fit to view")
+                .on_hover_text("Center the poster on the map view and fill it")
+                .clicked()
+            {
+                self.fit_canvas = true;
+            }
+            if ui
+                .button("Show poster")
+                .on_hover_text("Move the map view to the poster")
+                .clicked()
+            {
+                self.map_memory
+                    .center_at(lat_lon(self.canvas.center_lat, self.canvas.center_lon));
+            }
+        });
+        ui.weak("Drag inside the frame to move it.");
     }
 
     fn search_ui(&mut self, ui: &mut egui::Ui) {
@@ -128,10 +210,6 @@ impl ArtMapperApp {
             self.go_to(place.lat, place.lon, place.zoom);
         }
     }
-
-    fn center(&self) -> Position {
-        self.map_memory.detached().unwrap_or_else(start_position)
-    }
 }
 
 fn start_position() -> Position {
@@ -151,8 +229,6 @@ fn http_options() -> HttpOptions {
 impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_results();
-        let center = self.center();
-        let zoom = self.map_memory.zoom();
 
         egui::Panel::left("controls")
             .resizable(true)
@@ -162,8 +238,7 @@ impl eframe::App for ArtMapperApp {
                 ui.separator();
                 self.search_ui(ui);
                 ui.separator();
-                ui.label(format!("Center: {:.5}, {:.5}", center.y(), center.x()));
-                ui.label(format!("Zoom: {zoom:.1}"));
+                self.canvas_ui(ui);
             });
 
         // Dragging inside the frame moves the canvas; dragging outside pans the map.
@@ -232,6 +307,14 @@ fn fit_canvas_to_view(canvas: &mut PosterCanvas, projector: &Projector) {
     canvas.center_lat = center.y();
     canvas.center_lon = center.x();
     canvas.fit_to_view((se.x - nw.x).abs(), (nw.y - se.y).abs(), 0.85);
+}
+
+fn cm_drag_value(value: &mut f64) -> egui::DragValue<'_> {
+    egui::DragValue::new(value)
+        .range(5.0..=300.0)
+        .speed(0.5)
+        .max_decimals(1)
+        .suffix(" cm")
 }
 
 /// Moves the canvas by a screen offset, following the pointer.
