@@ -111,7 +111,9 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 - One scene model in mm on paper, rendered by:
   - `tiny-skia` for the on-screen preview and PNG export (at a chosen DPI)
   - an SVG writer for vector export (`width="500mm"` and so on)
-  - `svg2pdf` for PDF
+  - `pdf-writer` for PDF, drawing the same paths directly (no SVG round trip)
+  - PNG export rendered in bands of rows and streamed to the file, with the DPI
+    recorded in the PNG
 - Per layer: visible on/off, fill colour, stroke colour, line width (per road class).
 - Style presets saved as JSON: "Black on white", "White on black", "Ink".
 - Optional fade: a background-colour gradient from transparent to opaque at the
@@ -123,7 +125,7 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 
 ### Crates
 `eframe`, `walkers`, `ureq`, `serde`/`serde_json`, `geo`, `tiny-skia`, `svg`,
-`usvg`/`svg2pdf`, `osmpbf`, `rfd`, `directories`.
+`pdf-writer`, `png`, `osmpbf`, `rfd`, `directories`.
 
 ## Milestones
 

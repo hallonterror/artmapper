@@ -6,6 +6,7 @@ use tiny_skia::{
 };
 
 use crate::geom::Pt;
+use crate::osm::Layer;
 use crate::scene::{LayerShapes, Scene};
 use crate::style::{DRAW_ORDER, LayerStyle, Rgb, Style};
 
@@ -58,7 +59,7 @@ impl Painter {
             });
         };
 
-        for (layer_style, shapes) in drawn_layers(scene, style) {
+        for (_, layer_style, shapes) in drawn_layers(scene, style) {
             for rings in &shapes.areas {
                 let Some(path) = rings_path(rings) else {
                     continue;
@@ -148,15 +149,15 @@ fn top_of(line: &[Pt]) -> f64 {
     line.iter().map(|p| p.y).fold(f64::MAX, f64::min)
 }
 
-/// Visible layers in drawing order, with their shapes.
+/// Visible layers in drawing order, with their style and shapes.
 pub fn drawn_layers<'a>(
     scene: &'a Scene,
     style: &'a Style,
-) -> impl Iterator<Item = (&'a LayerStyle, &'a LayerShapes)> {
+) -> impl Iterator<Item = (Layer, &'a LayerStyle, &'a LayerShapes)> {
     DRAW_ORDER.into_iter().filter_map(|layer| {
         let layer_style = style.layers.get(&layer)?;
         let shapes = scene.layers.get(&layer)?;
-        layer_style.visible.then_some((layer_style, shapes))
+        layer_style.visible.then_some((layer, layer_style, shapes))
     })
 }
 
@@ -215,7 +216,7 @@ fn rings_path(rings: &[Vec<Pt>]) -> Option<Path> {
 mod tests {
     use super::*;
     use crate::canvas::PosterCanvas;
-    use crate::osm::{ElementId, Feature, Geometry, LatLon, Layer, MapData, RoadClass};
+    use crate::osm::{ElementId, Feature, Geometry, LatLon, MapData, RoadClass};
 
     #[test]
     fn draws_a_road_across_the_middle() {
@@ -291,7 +292,11 @@ mod tests {
         // Shifting the transform changes anti-aliasing rounding a little at
         // edges; a missing or cut shape would differ by far more.
         assert!(max <= 32, "{} bytes differ, by up to {max}", diffs.len());
-        assert!(diffs.len() < rows.len() / 1000, "{} bytes differ", diffs.len());
+        assert!(
+            diffs.len() < rows.len() / 1000,
+            "{} bytes differ",
+            diffs.len()
+        );
     }
 
     /// Renders the tile cached by `downloads_a_real_tile` to a PNG given in

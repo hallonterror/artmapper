@@ -1,5 +1,6 @@
 use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
 use crate::data_ui::MapDataPanel;
+use crate::export_ui::ExportPanel;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
@@ -49,6 +50,7 @@ pub struct ArtMapperApp {
     project_path: Option<PathBuf>,
     project_message: Option<String>,
     data_panel: MapDataPanel,
+    export_panel: ExportPanel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +85,7 @@ impl ArtMapperApp {
             project_path: None,
             project_message: None,
             data_panel: MapDataPanel::new(cache_dir(), USER_AGENT),
+            export_panel: ExportPanel::default(),
         }
     }
 
@@ -402,6 +405,16 @@ impl eframe::App for ArtMapperApp {
                     self.canvas_ui(ui);
                     ui.separator();
                     self.mode_ui(ui, status.as_ref());
+                    ui.separator();
+                    egui::CollapsingHeader::new("Export")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            let data = match &status {
+                                Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
+                                _ => None,
+                            };
+                            self.export_panel.ui(ui, &self.canvas, &self.style, data);
+                        });
                     ui.separator();
                     egui::CollapsingHeader::new("Map data")
                         .default_open(true)

@@ -1,0 +1,165 @@
+//! The "Export" section of the side panel. Exports run on a background
+//! thread; a big PNG can take a while.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+
+use eframe::egui;
+
+use crate::canvas::PosterCanvas;
+use crate::export::{self, DPI_CHOICES, Format};
+use crate::osm::MapData;
+use crate::scene::Scene;
+use crate::style::Style;
+
+pub struct ExportPanel {
+    format: Format,
+    dpi: u32,
+    running: Option<Receiver<Result<PathBuf, String>>>,
+    message: Option<Result<String, String>>,
+}
+
+impl Default for ExportPanel {
+    fn default() -> Self {
+        Self {
+            format: Format::Pdf,
+            dpi: 300,
+            running: None,
+            message: None,
+        }
+    }
+}
+
+impl ExportPanel {
+    /// `data` is the map data for the poster, once it has loaded.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        canvas: &PosterCanvas,
+        style: &Style,
+        data: Option<Arc<MapData>>,
+    ) {
+        if let Some(rx) = &self.running
+            && let Ok(result) = rx.try_recv()
+        {
+            self.running = None;
+            self.message = Some(result.map(|path| {
+                format!(
+                    "Saved {}",
+                    path.file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+                )
+            }));
+        }
+
+        ui.horizontal(|ui| {
+            for format in Format::ALL {
+                ui.selectable_value(&mut self.format, format, format.name());
+            }
+        });
+        match self.format {
+            Format::Png => {
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_label("DPI")
+                        .selected_text(self.dpi.to_string())
+                        .show_ui(ui, |ui| {
+                            for dpi in DPI_CHOICES {
+                                ui.selectable_value(&mut self.dpi, dpi, dpi.to_string());
+                            }
+                        });
+                    let (w, h) = image_size(canvas, self.dpi);
+                    ui.weak(format!("{w} × {h} px"));
+                });
+                ui.weak("300 DPI suits most prints; 150 is fine for large posters seen from afar.");
+            }
+            Format::Svg => {
+                ui.weak("Vectors at true size, one layer per feature type. Opens in Inkscape or Illustrator.");
+            }
+            Format::Pdf => {
+                ui.weak("Vectors at true size. What most print shops want.");
+            }
+        }
+
+        let busy = self.running.is_some();
+        let has_data = data.is_some();
+        ui.horizontal(|ui| {
+            let button = ui
+                .add_enabled(data.is_some() && !busy, egui::Button::new("Export…"))
+                .on_disabled_hover_text("Preview the poster first so its map data is loaded");
+            if busy {
+                ui.spinner();
+                ui.label("Exporting…");
+            }
+            if button.clicked()
+                && let Some(data) = data
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter(self.format.name(), &[self.format.extension()])
+                    .set_file_name(default_name(canvas, self.format))
+                    .save_file()
+            {
+                self.start(path, canvas.clone(), style.clone(), data, ui.ctx());
+            }
+        });
+        if !has_data && !busy {
+            ui.weak("Preview the poster to load its map data, then export.");
+        }
+        match &self.message {
+            Some(Ok(text)) => {
+                ui.label(text);
+            }
+            Some(Err(err)) => {
+                ui.colored_label(ui.visuals().error_fg_color, err);
+            }
+            None => {}
+        }
+    }
+
+    fn start(
+        &mut self,
+        path: PathBuf,
+        canvas: PosterCanvas,
+        style: Style,
+        data: Arc<MapData>,
+        ctx: &egui::Context,
+    ) {
+        let (tx, rx) = channel();
+        self.running = Some(rx);
+        self.message = None;
+        let (format, dpi, ctx) = (self.format, self.dpi, ctx.clone());
+        std::thread::spawn(move || {
+            let scene = Scene::build(&data, &canvas);
+            let result = export::export(&scene, &style, format, dpi, &path).map(|()| path);
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+}
+
+fn image_size(canvas: &PosterCanvas, dpi: u32) -> (u32, u32) {
+    let px = |mm: f64| (mm as f32 * export::px_per_mm(dpi)).round() as u32;
+    (px(canvas.width_mm), px(canvas.height_mm))
+}
+
+/// "poster-50x70cm.pdf"
+fn default_name(canvas: &PosterCanvas, format: Format) -> String {
+    format!(
+        "poster-{}x{}cm.{}",
+        (canvas.width_mm / 10.0).round(),
+        (canvas.height_mm / 10.0).round(),
+        format.extension()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn suggests_a_name_and_pixel_size() {
+        let mut canvas = PosterCanvas::new(0.0, 0.0);
+        (canvas.width_mm, canvas.height_mm) = (500.0, 700.0);
+        assert_eq!(default_name(&canvas, Format::Pdf), "poster-50x70cm.pdf");
+        assert_eq!(image_size(&canvas, 300), (5906, 8268));
+    }
+}
