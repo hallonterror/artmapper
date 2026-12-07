@@ -22,8 +22,8 @@ pub struct GeoRegion {
     pub name: String,
     pub pbf_url: String,
     pub coverage: Coverage,
-    /// Bounding-box area in square degrees, to prefer the smallest region.
-    size: f64,
+    /// (south, west, north, east), to skip far-away regions quickly.
+    bbox: (f64, f64, f64, f64),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -70,8 +70,12 @@ impl Index {
     pub fn find(&self, lat: f64, lon: f64) -> Option<&GeoRegion> {
         self.regions
             .iter()
+            .filter(|r| {
+                let (s, w, n, e) = r.bbox;
+                (s..=n).contains(&lat) && (w..=e).contains(&lon)
+            })
             .filter(|r| r.coverage.contains(lat, lon))
-            .min_by(|a, b| a.size.total_cmp(&b.size))
+            .min_by(|a, b| a.area().total_cmp(&b.area()))
     }
 }
 
@@ -98,8 +102,30 @@ fn parse_region(feature: &Value) -> Option<GeoRegion> {
         name: props["name"].as_str()?.to_owned(),
         pbf_url: props["urls"]["pbf"].as_str()?.to_owned(),
         coverage: Coverage { rings },
-        size: (e - w) * (n - s),
+        bbox: (s, w, n, e),
     })
+}
+
+impl GeoRegion {
+    /// A file-name-safe form of the id ("us/minnesota" → "us-minnesota").
+    pub fn folder_name(&self) -> String {
+        self.id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect()
+    }
+
+    /// Bounding-box area in square degrees, to prefer the smallest region.
+    fn area(&self) -> f64 {
+        let (s, w, n, e) = self.bbox;
+        (n - s) * (e - w)
+    }
 }
 
 fn agent(user_agent: &str) -> ureq::Agent {
@@ -204,6 +230,9 @@ mod tests {
     fn finds_the_smallest_region_containing_a_point() {
         let index = Index::parse(INDEX.as_bytes()).unwrap();
         assert_eq!(index.regions.len(), 2);
+        let mut region = index.regions[1].clone();
+        region.id = "us/minnesota".into();
+        assert_eq!(region.folder_name(), "us-minnesota");
         assert_eq!(index.find(44.98, -93.27).unwrap().id, "minnesota");
         assert_eq!(index.find(40.7, -74.0).unwrap().id, "us");
         assert!(index.find(59.3, 18.1).is_none());

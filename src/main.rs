@@ -1,5 +1,6 @@
 mod app;
 mod canvas;
+mod data_ui;
 mod geocode;
 mod geom;
 mod loader;

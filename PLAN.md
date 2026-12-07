@@ -74,7 +74,8 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
   under it. Map scale is shown as "1 cm = X m".
 
 ### 2. Data
-- OpenStreetMap vector data from the Overpass API for the canvas area, cached on disk.
+- OpenStreetMap vector data for the canvas area, from a downloaded regional extract
+  when one covers it, otherwise from the Overpass API. Both are cached on disk.
 - Layers:
   - water areas (lakes, river polygons such as the Mississippi)
   - waterways (streams, canals as lines)
@@ -95,8 +96,16 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
   two at a time. A dense downtown tile is about 23 MB and takes over a minute on
   Overpass, so a whole new metro area takes several minutes the first time; tiles
   are cached on disk after that.
-- For large areas, a Geofabrik `.osm.pbf` extract (Minnesota, about 150 MB) can be read
-  with `osmpbf` instead of using Overpass.
+- **Regional extracts (preferred).** The "Map data" panel offers the Geofabrik
+  region(s) that cover the poster, e.g. Minnesota (about 290 MB) or Sweden (about
+  1.1 GB). The `.osm.pbf` file is downloaded once, imported with `osmpbf` into the
+  same 0.1° tiles in a compact delta-coded format, and then deleted. Any `.osm.pbf`
+  file (BBBike, etc.) can be imported too. A tile is read from an extract only when
+  it lies wholly inside the extract's outline, so posters across a border can mix
+  two regions, or a region and Overpass.
+  - Why: Overpass is a shared, rate-limited service; it was slow (over a minute per
+    city tile) and at one point refused connections. Geofabrik is made for large
+    one-off downloads, and the extract draws the same features.
 
 ### 3. Compose and render
 - One scene model in mm on paper, rendered by:
@@ -128,8 +137,8 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
    presets, save and load project files.
 5. **M4 – Export:** SVG, PDF, PNG (DPI chosen for PNG).
 6. **M5 – Poster finishing:** optional fade, borders, caption.
-7. **M6 – Scale:** `.osm.pbf` import, merged-footprint built-up areas, background
-   processing so the UI stays responsive.
+7. **M6 – Scale:** `.osm.pbf` import (done early, see Data), merged-footprint
+   built-up areas, background processing so the UI stays responsive.
 
 ## Conventions
 

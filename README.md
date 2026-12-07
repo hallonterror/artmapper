@@ -17,6 +17,16 @@ Then:
 cargo run --release
 ```
 
+## Map data
+
+Posters are drawn from OpenStreetMap data. Under **Map data** the app offers to
+download the region around the poster from [Geofabrik](https://download.geofabrik.de)
+(Minnesota is about 290 MB). It is imported once and works offline after that. Areas
+without a downloaded region are fetched from the Overpass API instead. You can also
+import any `.osm.pbf` file you downloaded yourself.
+
+Everything is cached in `~/Library/Caches/ArtMapper` on macOS.
+
 ## Status
 
 - [x] M0 – map you can pan and zoom, place search, coordinate entry
@@ -25,6 +35,6 @@ cargo run --release
 - [x] M3 – styling, layer toggles and project files
 - [ ] M4 – export (SVG, PDF, PNG)
 - [ ] M5 – fade, borders, caption
-- [ ] M6 – large areas
+- [ ] M6 – large areas (regional extracts done)
 
 Map data © OpenStreetMap contributors.

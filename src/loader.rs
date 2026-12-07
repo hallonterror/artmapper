@@ -1,15 +1,17 @@
-//! Background loading of map tiles (from disk cache or Overpass) and
-//! rendering of the preview image, so the window never freezes.
+//! Background loading of map tiles (from imported extracts, the disk cache
+//! or Overpass) and rendering of the preview image, so the window never
+//! freezes.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 
 use eframe::egui;
 
 use crate::canvas::PosterCanvas;
-use crate::osm::overpass::{TileKey, load_tile};
+use crate::osm::local::{self, Region};
+use crate::osm::overpass::{self, TileKey};
 use crate::osm::{Feature, MapData};
 use crate::render;
 use crate::scene::Scene;
@@ -45,6 +47,10 @@ pub struct TileStore {
     tx: Sender<TileEvent>,
     rx: Receiver<TileEvent>,
     workers_started: bool,
+    /// Imported extracts, shared with the download threads.
+    regions: Arc<RwLock<Vec<Arc<Region>>>>,
+    /// Whether a tile is inside an imported region, remembered per tile.
+    local: HashMap<TileKey, bool>,
     /// Merged data for the last requested tile set.
     merged: Option<(Vec<TileKey>, Arc<MapData>)>,
 }
@@ -60,7 +66,6 @@ impl TileStore {
     pub fn new(cache_dir: PathBuf, user_agent: &'static str) -> Self {
         let (tx, rx) = channel();
         Self {
-            cache_dir,
             user_agent,
             tiles: HashMap::new(),
             failed: HashMap::new(),
@@ -68,8 +73,36 @@ impl TileStore {
             tx,
             rx,
             workers_started: false,
+            regions: Arc::new(RwLock::new(local::open_regions(&cache_dir))),
+            local: HashMap::new(),
             merged: None,
+            cache_dir,
         }
+    }
+
+    /// Imported regions, smallest first.
+    pub fn regions(&self) -> Vec<Arc<Region>> {
+        self.regions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Picks up newly imported regions. Tiles already loaded are kept;
+    /// failed ones are tried again, now perhaps from the new region.
+    pub fn reload_regions(&mut self) {
+        *self.regions.write().unwrap_or_else(|e| e.into_inner()) =
+            local::open_regions(&self.cache_dir);
+        self.local.clear();
+        self.retry();
+    }
+
+    /// Whether the tile can be loaded from an imported region.
+    pub fn is_local(&mut self, tile: TileKey) -> bool {
+        let regions = &self.regions;
+        *self.local.entry(tile).or_insert_with(|| {
+            find_region(&regions.read().unwrap_or_else(|e| e.into_inner()), tile).is_some()
+        })
     }
 
     /// Returns the data for `wanted`, queueing downloads for missing tiles.
@@ -144,10 +177,13 @@ impl TileStore {
         for _ in 0..DOWNLOAD_WORKERS {
             let queue = Arc::clone(&self.queue);
             let tx = self.tx.clone();
-            let cache_dir = self.cache_dir.clone();
-            let user_agent = self.user_agent;
+            let source = Source {
+                cache_dir: self.cache_dir.clone(),
+                user_agent: self.user_agent,
+                regions: Arc::clone(&self.regions),
+            };
             let ctx = ctx.clone();
-            std::thread::spawn(move || download_worker(&queue, &tx, &cache_dir, user_agent, &ctx));
+            std::thread::spawn(move || download_worker(&queue, &tx, &source, &ctx));
         }
     }
 
@@ -165,11 +201,38 @@ impl TileStore {
     }
 }
 
+fn find_region(regions: &[Arc<Region>], tile: TileKey) -> Option<Arc<Region>> {
+    regions
+        .iter()
+        .find(|r| r.manifest.coverage.covers(tile))
+        .cloned()
+}
+
+/// Where the download threads get tiles from.
+struct Source {
+    cache_dir: PathBuf,
+    user_agent: &'static str,
+    regions: Arc<RwLock<Vec<Arc<Region>>>>,
+}
+
+impl Source {
+    /// From an imported region when one covers the tile, else Overpass.
+    fn load(&self, tile: TileKey) -> Result<Vec<Feature>, String> {
+        let region = find_region(
+            &self.regions.read().unwrap_or_else(|e| e.into_inner()),
+            tile,
+        );
+        match region {
+            Some(region) => region.load_tile(tile),
+            None => overpass::load_tile(&self.cache_dir, tile, self.user_agent),
+        }
+    }
+}
+
 fn download_worker(
     queue: &(Mutex<Queue>, Condvar),
     tx: &Sender<TileEvent>,
-    cache_dir: &std::path::Path,
-    user_agent: &str,
+    source: &Source,
     ctx: &egui::Context,
 ) {
     let (lock, wake) = queue;
@@ -184,7 +247,7 @@ fn download_worker(
                 queue = wake.wait(queue).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let event = match load_tile(cache_dir, key, user_agent) {
+        let event = match source.load(key) {
             Ok(features) => TileEvent::Loaded(key, Arc::new(features)),
             Err(err) => TileEvent::Failed(key, err),
         };
@@ -304,5 +367,75 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(preview.texture.as_ref().unwrap().resolution(), [600, 800]);
+    }
+
+    /// Downloads and imports Minnesota into the app's real cache, then loads
+    /// downtown Minneapolis from it and writes a PNG to `ARTMAPPER_PNG` when
+    /// set: `cargo test --release -- --ignored imports_minnesota --nocapture`.
+    #[test]
+    #[ignore = "downloads about 300 MB from Geofabrik"]
+    fn imports_minnesota() {
+        use crate::osm::{geofabrik, local, pbf};
+        use std::sync::atomic::AtomicBool;
+
+        let cache = crate::app::cache_dir();
+        let ua = crate::app::USER_AGENT;
+        let index = geofabrik::Index::load(&cache, ua).unwrap();
+        let region = index.find(44.9778, -93.2650).unwrap().clone();
+        assert_eq!(region.id, "us/minnesota");
+
+        let start = std::time::Instant::now();
+        let pbf_path = cache
+            .join("downloads")
+            .join(format!("{}.osm.pbf", region.folder_name()));
+        if !pbf_path.exists() {
+            geofabrik::download(&region, &pbf_path, ua, &|_, _| {}, &AtomicBool::new(false))
+                .unwrap();
+        }
+        eprintln!("download {:.1?}", start.elapsed());
+        let start = std::time::Instant::now();
+        let out = local::regions_dir(&cache).join(region.folder_name());
+        let summary = pbf::import(
+            &pbf_path,
+            &out,
+            &region.name,
+            Some(region.coverage.clone()),
+            &|_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        eprintln!("import {summary:?} in {:.1?}", start.elapsed());
+        let _ = std::fs::remove_file(&pbf_path);
+
+        let ctx = egui::Context::default();
+        let mut store = TileStore::new(cache, ua);
+        let mut canvas = PosterCanvas::new(44.9778, -93.2650);
+        canvas.meters_per_mm = 25.0;
+        let b = canvas.bounds();
+        let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+        assert!(tiles.iter().all(|t| store.is_local(*t)));
+        let start = std::time::Instant::now();
+        let data = loop {
+            match store.request(tiles.clone(), &ctx) {
+                TileStatus::Ready(data) => break data,
+                TileStatus::Failed => panic!("{:?}", store.errors()),
+                TileStatus::Loading { .. } => {
+                    std::thread::sleep(std::time::Duration::from_millis(5))
+                }
+            }
+        };
+        eprintln!(
+            "{} tiles, {} features loaded in {:.1?}",
+            tiles.len(),
+            data.features.len(),
+            start.elapsed()
+        );
+        if let Ok(png) = std::env::var("ARTMAPPER_PNG") {
+            let scene = Scene::build(&data, &canvas);
+            render::render(&scene, &Style::classic(), 6.0)
+                .unwrap()
+                .save_png(png)
+                .unwrap();
+        }
     }
 }

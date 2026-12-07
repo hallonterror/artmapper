@@ -6,8 +6,8 @@
 //! 2. ways we draw or that belong to those relations, keeping node ids;
 //! 3. coordinates of just the nodes those ways use.
 //!
-//! Only the kept nodes are held in memory, so a state-sized extract imports
-//! in well under a gigabyte.
+//! Only the kept nodes are held in memory. Minnesota (290 MB) imports in a
+//! couple of seconds with a peak of about 1.7 GB.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -166,7 +166,7 @@ pub fn import(
             .map(|&i| line(&ways[i].refs))
             .collect();
         let rings = assemble_rings(parts);
-        (!rings.is_empty()).then(|| Feature {
+        (!rings.is_empty()).then_some(Feature {
             id: ElementId::Relation(relation.id as u64),
             layer: relation.layer,
             geometry: Geometry::Area(rings),

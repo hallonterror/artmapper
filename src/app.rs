@@ -1,4 +1,5 @@
 use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
+use crate::data_ui::MapDataPanel;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
@@ -47,6 +48,7 @@ pub struct ArtMapperApp {
     pending_scale: Option<f64>,
     project_path: Option<PathBuf>,
     project_message: Option<String>,
+    data_panel: MapDataPanel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +82,7 @@ impl ArtMapperApp {
             pending_scale: None,
             project_path: None,
             project_message: None,
+            data_panel: MapDataPanel::new(cache_dir(), USER_AGENT),
         }
     }
 
@@ -291,7 +294,10 @@ impl ArtMapperApp {
                     egui::ProgressBar::new(*done as f32 / (*total).max(1) as f32)
                         .text(format!("Map data: {done} of {total} tiles")),
                 );
-                ui.weak("Areas load once and are cached. A new city can take a few minutes.");
+                ui.weak(
+                    "Areas load once and are cached. From Overpass a new city can take \
+                     minutes; a downloaded region (see Map data) loads at once.",
+                );
             }
             Some(TileStatus::Failed) => {
                 for error in self.tile_store.errors() {
@@ -300,6 +306,7 @@ impl ArtMapperApp {
                 if ui.button("Try again").clicked() {
                     self.tile_store.retry();
                 }
+                ui.weak("Or download the region under Map data and draw from that.");
             }
             Some(TileStatus::Ready(_)) if self.preview.is_rendering() => {
                 ui.horizontal(|ui| {
@@ -359,7 +366,7 @@ fn file_name(path: &std::path::Path) -> Option<String> {
     Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
-fn cache_dir() -> PathBuf {
+pub fn cache_dir() -> PathBuf {
     directories::ProjectDirs::from("", "", "ArtMapper")
         .map(|dirs| dirs.cache_dir().to_path_buf())
         .unwrap_or_else(|| std::env::temp_dir().join("ArtMapper"))
@@ -395,6 +402,14 @@ impl eframe::App for ArtMapperApp {
                     self.canvas_ui(ui);
                     ui.separator();
                     self.mode_ui(ui, status.as_ref());
+                    ui.separator();
+                    egui::CollapsingHeader::new("Map data")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            let b = self.canvas.bounds();
+                            let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+                            self.data_panel.ui(ui, &mut self.tile_store, &tiles);
+                        });
                     ui.separator();
                     egui::CollapsingHeader::new("Style")
                         .default_open(true)
