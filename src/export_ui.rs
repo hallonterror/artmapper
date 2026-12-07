@@ -97,7 +97,7 @@ impl ExportPanel {
                 && let Some(data) = data
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter(self.format.name(), &[self.format.extension()])
-                    .set_file_name(default_name(canvas, self.format))
+                    .set_file_name(default_name(canvas, finish, self.format))
                     .save_file()
             {
                 self.start(
@@ -152,14 +152,27 @@ fn image_size(canvas: &PosterCanvas, dpi: u32) -> (u32, u32) {
     (px(canvas.width_mm), px(canvas.height_mm))
 }
 
-/// "poster-50x70cm.pdf"
-fn default_name(canvas: &PosterCanvas, format: Format) -> String {
-    format!(
-        "poster-{}x{}cm.{}",
-        (canvas.width_mm / 10.0).round(),
-        (canvas.height_mm / 10.0).round(),
-        format.extension()
-    )
+/// From the caption's title and detail, "minneapolis-minnesota.pdf"; the
+/// coordinates in the subtitle are left out. Without a caption,
+/// "poster-50x70cm.pdf".
+fn default_name(canvas: &PosterCanvas, finish: &Finish, format: Format) -> String {
+    let caption = &finish.caption;
+    let words: Vec<String> = [&caption.title, &caption.detail]
+        .iter()
+        .flat_map(|text| text.split(|c: char| !c.is_alphanumeric()))
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    let stem = if words.is_empty() {
+        format!(
+            "poster-{}x{}cm",
+            (canvas.width_mm / 10.0).round(),
+            (canvas.height_mm / 10.0).round()
+        )
+    } else {
+        words.join("-")
+    };
+    format!("{stem}.{}", format.extension())
 }
 
 #[cfg(test)]
@@ -170,7 +183,21 @@ mod tests {
     fn suggests_a_name_and_pixel_size() {
         let mut canvas = PosterCanvas::new(0.0, 0.0);
         (canvas.width_mm, canvas.height_mm) = (500.0, 700.0);
-        assert_eq!(default_name(&canvas, Format::Pdf), "poster-50x70cm.pdf");
+        let mut finish = Finish::default();
+        assert_eq!(
+            default_name(&canvas, &finish, Format::Pdf),
+            "poster-50x70cm.pdf"
+        );
+        finish.caption.title = "SAINT PAUL".into();
+        finish.caption.subtitle = "44.9537° N · 93.0900° W".into();
+        finish.caption.detail = "Minnesota, USA".into();
+        assert_eq!(
+            default_name(&canvas, &finish, Format::Svg),
+            "saint-paul-minnesota-usa.svg"
+        );
+        finish.caption.title = "GÖTEBORG".into();
+        finish.caption.detail.clear();
+        assert_eq!(default_name(&canvas, &finish, Format::Png), "göteborg.png");
         assert_eq!(image_size(&canvas, 300), (5906, 8268));
     }
 }

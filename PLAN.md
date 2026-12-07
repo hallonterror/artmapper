@@ -21,14 +21,17 @@ OpenStreetMap data. The first target is the Twin Cities (Minneapolis–St. Paul,
   outlines. Detail is reduced on purpose so the poster is pleasant to look at.
 - **Every feature type can be toggled** (roads, water, buildings, …), from the
   layer panel and from a right-click menu on the preview.
-- **Fade is optional.** It is off by default.
-- **Caption** is below the map by default, or above, or on the map.
+- **Two separate fades:** around the edges (off by default) and behind the caption
+  (a band by default, or a glow around the text, or off). Each has its own reach and
+  curve; the caption fade also has a strength, so the map can show through the text.
+- **Caption** is on the map by default, or below, or above.
 - **Caption text is drawn as outlines** from any installed font (Futura first, as on
   the reference poster; bundled Ubuntu Light as the fallback), so SVG, PDF and PNG
   look identical and need no font embedding.
 - **The fade is a real gradient** in every format: tiny-skia gradients, SVG
-  `linearGradient`, and a PDF soft mask. All-edges fades use mitred pieces so each
-  point fades by its nearest edge without seams.
+  `linearGradient`/`radialGradient`, and a PDF soft mask (pieces combined with the
+  screen blend, so overlaps add up as they do in the other formats). All-edges fades
+  use mitred pieces so each point fades by its nearest edge without seams.
 
 ## Reference poster (Stockholm)
 
@@ -53,10 +56,10 @@ Photos are in [docs/reference](docs/reference/). What the poster does:
 This becomes the **"Classic"** preset and the default style. Consequences for the plan:
 
 - Water areas can be drawn as *outline only*, *fill only*, or both.
-- Fade has two optional modes: *all edges*, and *caption band* (fades toward the
-  caption edge only, as on the reference poster).
-- Caption placement: *below the map* (default, as in the brief), *above the map*, or
-  *on top of the map* (as on the reference poster).
+- Fades: around *all edges*, and *behind the caption* (a band, or a glow around the
+  text as on the reference poster), set separately.
+- Caption placement: *on top of the map* (default, as on the reference poster),
+  *below the map*, or *above the map*.
 
 ## Architecture
 

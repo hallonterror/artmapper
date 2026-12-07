@@ -2,10 +2,10 @@
 
 use std::io::Write;
 
-use pdf_writer::types::{FunctionShadingType, LineCapStyle, LineJoinStyle, MaskType};
+use pdf_writer::types::{BlendMode, FunctionShadingType, LineCapStyle, LineJoinStyle, MaskType};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, TextStr};
 
-use crate::finish::{Decor, Seg};
+use crate::finish::{Decor, Gradient, Seg};
 use crate::geom::Pt;
 use crate::render::drawn_layers;
 use crate::scene::Scene;
@@ -156,18 +156,21 @@ pub fn write(scene: &Scene, style: &Style) -> Vec<u8> {
     pdf.finish()
 }
 
-/// The soft mask for the fades: one axial grey shading per piece, clipped
-/// to its polygon, on black.
+/// The soft mask for the fades: one grey shading per piece, clipped to its
+/// polygon, on black. Pieces combine with the screen blend, 1 − (1 − a)(1 − b),
+/// which is how overlapping translucent paint adds up in the other formats.
 fn write_fade_mask(pdf: &mut Pdf, state: Ref, fades: &[&Decor], w: f32, h: f32) {
     let group = Ref::new(7);
-    let mut next = 8;
+    let screen = Ref::new(8);
+    let mut next = 9;
     let mut mask = Content::new();
+    mask.set_parameters(Name(b"Screen"));
     let mut shadings = Vec::new();
     for (i, fade) in fades.iter().enumerate() {
         let Decor::Fade {
             polygon,
-            from,
-            to,
+            gradient,
+            opacity,
             curve,
             ..
         } = fade
@@ -177,25 +180,44 @@ fn write_fade_mask(pdf: &mut Pdf, state: Ref, fades: &[&Decor], w: f32, h: f32) 
         let function = Ref::new(next);
         let shading = Ref::new(next + 1);
         next += 2;
-        // From `to` (clear) to `from` (opaque): value s^curve, which is
-        // (1 - t)^curve measured from `from`.
+        // From the clear end (0) to the opaque start (1): opacity · s^curve,
+        // which is opacity · (1 - t)^curve measured from the start.
         pdf.exponential_function(function)
             .domain([0.0, 1.0])
             .c0([0.0])
-            .c1([1.0])
+            .c1([*opacity as f32])
             .n(*curve as f32);
         let mut sh = pdf.function_shading(shading);
-        sh.shading_type(FunctionShadingType::Axial);
+        match gradient {
+            Gradient::Linear { from, to } => {
+                sh.shading_type(FunctionShadingType::Axial);
+                sh.coords([to.x as f32, to.y as f32, from.x as f32, from.y as f32]);
+            }
+            // In a unit circle, from the rim in to the full-strength core;
+            // the content stream stretches it into the oval.
+            Gradient::Radial { inner, .. } => {
+                sh.shading_type(FunctionShadingType::Radial);
+                sh.coords([0.0, 0.0, 1.0, 0.0, 0.0, *inner as f32]);
+            }
+        }
         sh.color_space().device_gray();
-        sh.coords([to.x as f32, to.y as f32, from.x as f32, from.y as f32])
-            .function(function)
-            .extend([true, true]);
+        sh.function(function).extend([true, true]);
         sh.finish();
 
         let name = format!("Sh{i}");
         mask.save_state();
         polyline(&mut mask, polygon);
         mask.close_path().clip_nonzero().end_path();
+        if let Gradient::Radial { center, radii, .. } = gradient {
+            mask.transform([
+                radii.x as f32,
+                0.0,
+                0.0,
+                radii.y as f32,
+                center.x as f32,
+                center.y as f32,
+            ]);
+        }
         mask.shading(Name(name.as_bytes()));
         mask.restore_state();
         shadings.push((name, shading));
@@ -206,12 +228,14 @@ fn write_fade_mask(pdf: &mut Pdf, state: Ref, fades: &[&Decor], w: f32, h: f32) 
     form.group().transparency().color_space().device_gray();
     {
         let mut resources = form.resources();
+        resources.ext_g_states().pair(Name(b"Screen"), screen);
         let mut dict = resources.shadings();
         for (name, shading) in &shadings {
             dict.pair(Name(name.as_bytes()), *shading);
         }
     }
     form.finish();
+    pdf.ext_graphics(screen).blend_mode(BlendMode::Screen);
     pdf.ext_graphics(state)
         .soft_mask()
         .subtype(MaskType::Luminosity)

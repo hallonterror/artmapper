@@ -2,10 +2,10 @@
 
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path,
-    PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
+    PathBuilder, Pixmap, Point, RadialGradient, Rect, SpreadMode, Stroke, Transform,
 };
 
-use crate::finish::{Decor, Seg};
+use crate::finish::{Decor, Gradient, Seg};
 use crate::geom::Pt;
 use crate::osm::Layer;
 use crate::scene::{LayerShapes, Scene};
@@ -171,39 +171,56 @@ impl Painter {
                 }
                 Decor::Fade {
                     polygon,
-                    from,
-                    to,
+                    gradient,
                     color,
+                    opacity,
                     curve,
                 } => {
                     let Some(path) = polygon_path(polygon) else {
                         continue;
                     };
-                    // Sampled stops follow the curve closely enough that no
-                    // banding shows.
-                    let stops = (0..=16)
-                        .map(|i| {
-                            let t = i as f32 / 16.0;
-                            let a = Decor::fade_alpha(f64::from(t), *curve) as f32;
+                    let stops = Decor::fade_stops(gradient, *opacity, *curve)
+                        .into_iter()
+                        .map(|(offset, a)| {
                             GradientStop::new(
-                                t,
+                                offset as f32,
                                 Color::from_rgba(
                                     f32::from(color.0) / 255.0,
                                     f32::from(color.1) / 255.0,
                                     f32::from(color.2) / 255.0,
-                                    a,
+                                    a as f32,
                                 )
                                 .unwrap_or(Color::TRANSPARENT),
                             )
                         })
                         .collect();
-                    let Some(shader) = LinearGradient::new(
-                        Point::from_xy(from.x as f32, from.y as f32),
-                        Point::from_xy(to.x as f32, to.y as f32),
-                        stops,
-                        SpreadMode::Pad,
-                        Transform::identity(),
-                    ) else {
+                    let shader = match *gradient {
+                        Gradient::Linear { from, to } => LinearGradient::new(
+                            Point::from_xy(from.x as f32, from.y as f32),
+                            Point::from_xy(to.x as f32, to.y as f32),
+                            stops,
+                            SpreadMode::Pad,
+                            Transform::identity(),
+                        ),
+                        // A unit circle stretched into the oval.
+                        Gradient::Radial { center, radii, .. } => RadialGradient::new(
+                            Point::zero(),
+                            0.0,
+                            Point::zero(),
+                            1.0,
+                            stops,
+                            SpreadMode::Pad,
+                            Transform::from_row(
+                                radii.x as f32,
+                                0.0,
+                                0.0,
+                                radii.y as f32,
+                                center.x as f32,
+                                center.y as f32,
+                            ),
+                        ),
+                    };
+                    let Some(shader) = shader else {
                         continue;
                     };
                     let fade = Paint {

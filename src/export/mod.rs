@@ -135,7 +135,7 @@ pub(crate) mod tests {
     #[ignore = "needs the imported Minnesota region"]
     fn exports_minneapolis() {
         use crate::canvas::CaptionPlacement;
-        use crate::finish::{FadeMode, Finish, decorations};
+        use crate::finish::{BackdropShape, Finish, decorations};
         use crate::loader::{TileStatus, TileStore};
         use crate::osm::overpass::tiles_covering;
 
@@ -166,12 +166,14 @@ pub(crate) mod tests {
         finish.caption.subtitle = "44.9778° N · 93.2650° W".into();
         finish.caption.detail = "MINNESOTA".into();
         let variants = [
-            ("onmap", CaptionPlacement::OnMap, FadeMode::TowardCaption),
-            ("below", CaptionPlacement::Below, FadeMode::AllEdges),
+            ("band", CaptionPlacement::OnMap, BackdropShape::Band),
+            ("glow", CaptionPlacement::OnMap, BackdropShape::Glow),
+            ("below", CaptionPlacement::Below, BackdropShape::Band),
         ];
-        for (name, placement, fade) in variants {
+        finish.edges.on = true;
+        for (name, placement, shape) in variants {
             canvas.caption = placement;
-            finish.fade.mode = fade;
+            finish.backdrop.shape = shape;
             let decor = decorations(&canvas, &style, &finish);
             let scene = Scene::build(&data, &canvas).finished(decor);
             for format in Format::ALL {

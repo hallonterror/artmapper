@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use crate::canvas::{BorderStyle, PosterCanvas};
-use crate::finish::{Fade, FadeMode, Finish};
+use crate::finish::{BackdropShape, Finish};
 use crate::text::fonts;
 
 pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish, canvas: &PosterCanvas) {
@@ -81,21 +81,53 @@ pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
     });
 }
 
-pub fn fade_ui(ui: &mut egui::Ui, fade: &mut Fade) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Fade");
-        for (mode, name) in FadeMode::ALL {
-            ui.selectable_value(&mut fade.mode, mode, name);
-        }
-    });
-    ui.add_enabled_ui(fade.mode != FadeMode::Off, |ui| {
+/// Two independent fades: a narrow one around the edges and a stronger one
+/// behind the caption. Sliders stay in place when a fade is off, so the
+/// panel does not jump.
+pub fn fade_ui(ui: &mut egui::Ui, finish: &mut Finish) {
+    let percent = |v: f64, _| format!("{:.0}%", v * 100.0);
+    let edges = &mut finish.edges;
+    ui.checkbox(&mut edges.on, "Fade the edges");
+    ui.add_enabled_ui(edges.on, |ui| {
         ui.add(
-            egui::Slider::new(&mut fade.reach, 0.03..=0.5)
+            egui::Slider::new(&mut edges.reach, 0.01..=0.3)
                 .text("Reach")
-                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+                .custom_formatter(percent),
         )
-        .on_hover_text("How far into the map the fade goes");
-        ui.add(egui::Slider::new(&mut fade.curve, 0.5..=4.0).text("Curve"))
+        .on_hover_text("How far into the map the fade goes, as a share of its short side");
+        ui.add(egui::Slider::new(&mut edges.curve, 0.5..=4.0).text("Curve"))
+            .on_hover_text("Higher keeps the map clear longer, then fades quickly");
+    });
+
+    ui.add_space(4.0);
+    let backdrop = &mut finish.backdrop;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Behind caption");
+        for (shape, name) in BackdropShape::ALL {
+            ui.selectable_value(&mut backdrop.shape, shape, name);
+        }
+    })
+    .response
+    .on_hover_text(
+        "Band fades across the whole width. Glow fades around the text, \
+         so the map stays visible to the sides.",
+    );
+    ui.add_enabled_ui(backdrop.shape != BackdropShape::Off, |ui| {
+        ui.add(
+            egui::Slider::new(&mut backdrop.reach, 0.02..=0.5)
+                .text("Reach")
+                .custom_formatter(percent),
+        )
+        .on_hover_text("How far beyond the text the fade goes");
+        ui.add(
+            egui::Slider::new(&mut backdrop.opacity, 0.3..=1.0)
+                .text("Strength")
+                .custom_formatter(percent),
+        )
+        .on_hover_text(
+            "How much of the map it hides behind the text. Lower lets the map show through.",
+        );
+        ui.add(egui::Slider::new(&mut backdrop.curve, 0.5..=4.0).text("Curve"))
             .on_hover_text("Higher keeps the map clear longer, then fades quickly");
     });
 }
@@ -155,7 +187,7 @@ mod tests {
                     ui.set_max_width(width);
                     caption_ui(ui, &mut finish, &canvas);
                     border_ui(ui, &mut canvas);
-                    fade_ui(ui, &mut finish.fade);
+                    fade_ui(ui, &mut finish);
                     attribution_ui(ui, &mut finish);
                     used = ui.min_rect().width();
                 });

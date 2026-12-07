@@ -305,12 +305,23 @@ impl ArtMapperApp {
                 }
             }
             Mode::Preview => {
-                if ui
-                    .add(egui::Button::new("Back to map").min_size(egui::vec2(140.0, 28.0)))
-                    .clicked()
-                {
-                    self.mode = Mode::Place;
-                }
+                // The drawing spinner sits beside the button, so the rows
+                // below never move while the preview redraws (every
+                // keystroke in a caption field).
+                let drawing =
+                    matches!(status, Some(TileStatus::Ready(_))) && self.preview.is_rendering();
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(egui::Button::new("Back to map").min_size(egui::vec2(140.0, 28.0)))
+                        .clicked()
+                    {
+                        self.mode = Mode::Place;
+                    }
+                    if drawing {
+                        ui.spinner();
+                        ui.label("Drawing…");
+                    }
+                });
             }
         }
 
@@ -333,12 +344,6 @@ impl ArtMapperApp {
                     self.tile_store.retry();
                 }
                 ui.weak("Or download the region under Map data and draw from that.");
-            }
-            Some(TileStatus::Ready(_)) if self.preview.is_rendering() => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Drawing…");
-                });
             }
             _ => {}
         }
@@ -438,7 +443,7 @@ impl eframe::App for ArtMapperApp {
                             ui.add_space(6.0);
                             finish_ui::border_ui(ui, &mut self.canvas);
                             ui.add_space(6.0);
-                            finish_ui::fade_ui(ui, &mut self.finish.fade);
+                            finish_ui::fade_ui(ui, &mut self.finish);
                             ui.add_space(6.0);
                             finish_ui::attribution_ui(ui, &mut self.finish);
                         });

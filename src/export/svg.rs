@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use super::mm;
-use crate::finish::{Decor, Seg};
+use crate::finish::{Decor, Gradient, Seg};
 use crate::geom::Pt;
 use crate::render::drawn_layers;
 use crate::scene::Scene;
@@ -105,29 +105,44 @@ fn write_decor(out: &mut String, decor: &[Decor]) {
             }
             Decor::Fade {
                 polygon,
-                from,
-                to,
+                gradient,
                 color,
+                opacity,
                 curve,
             } => {
-                let _ = writeln!(
-                    out,
-                    r#"<linearGradient id="fade{i}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">"#,
-                    mm(from.x),
-                    mm(from.y),
-                    mm(to.x),
-                    mm(to.y)
-                );
-                for step in 0..=16 {
-                    let t = f64::from(step) / 16.0;
+                match gradient {
+                    Gradient::Linear { from, to } => {
+                        let _ = writeln!(
+                            out,
+                            r#"<linearGradient id="fade{i}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">"#,
+                            mm(from.x),
+                            mm(from.y),
+                            mm(to.x),
+                            mm(to.y)
+                        );
+                    }
+                    Gradient::Radial { center, radii, .. } => {
+                        let _ = writeln!(
+                            out,
+                            r#"<radialGradient id="fade{i}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="matrix({} 0 0 {} {} {})">"#,
+                            mm(radii.x),
+                            mm(radii.y),
+                            mm(center.x),
+                            mm(center.y)
+                        );
+                    }
+                }
+                for (offset, alpha) in Decor::fade_stops(gradient, *opacity, *curve) {
                     let _ = writeln!(
                         out,
-                        r#"<stop offset="{t:.4}" stop-color="{}" stop-opacity="{:.4}"/>"#,
+                        r#"<stop offset="{offset:.4}" stop-color="{}" stop-opacity="{alpha:.4}"/>"#,
                         hex(*color),
-                        Decor::fade_alpha(t, *curve)
                     );
                 }
-                out.push_str("</linearGradient>\n");
+                out.push_str(match gradient {
+                    Gradient::Linear { .. } => "</linearGradient>\n",
+                    Gradient::Radial { .. } => "</radialGradient>\n",
+                });
                 let mut d = String::new();
                 path_data(&mut d, polygon, true);
                 let _ = writeln!(out, r#"<path fill="url(#fade{i})" d="{d}"/>"#);

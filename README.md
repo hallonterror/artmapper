@@ -46,9 +46,19 @@ is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is install
 else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
 
 Borders: none, single, double, or thick and thin (as on the Stockholm poster), with an
-adjustable white margin. The optional fade covers all edges, or only the edge toward the
-caption (with the caption on the map, it clears a band behind the text). The
-"© OpenStreetMap contributors" credit is printed small in a corner unless turned off.
+adjustable white margin. The "© OpenStreetMap contributors" credit is printed small in
+a corner unless turned off.
+
+There are two fades, each with its own reach and curve:
+
+- **Fade the edges** (off by default): all four edges of the map fade to the paper.
+- **Behind caption**: *Band* fades across the full width, *Glow* fades in an oval
+  around the text so the map stays visible beside it. *Strength* sets how much of the
+  map it hides behind the text; below 100% the map shows through faintly. With the
+  caption above or below the map, it fades the map edge next to the caption.
+
+Export suggests a file name from the caption's title and detail, such as
+`minneapolis-minnesota.pdf`.
 
 The frame on the map shows all of this live while you place the poster.
 
