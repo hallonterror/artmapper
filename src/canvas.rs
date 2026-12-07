@@ -166,18 +166,6 @@ impl PosterCanvas {
         }
     }
 
-    /// Moves the center by an offset in Mercator metres.
-    pub fn move_by_mercator(&mut self, dx: f64, dy: f64) {
-        let c = self.center_mercator();
-        let (lat, lon) = Mercator {
-            x: c.x + dx,
-            y: c.y + dy,
-        }
-        .to_lat_lon();
-        self.center_lat = lat;
-        self.center_lon = lon;
-    }
-
     /// Picks the scale so the canvas fills `fraction` of a view whose extent
     /// is given in Mercator metres, keeping the paper size and center.
     pub fn fit_to_view(&mut self, view_width_merc: f64, view_height_merc: f64, fraction: f64) {
@@ -243,15 +231,5 @@ mod tests {
         canvas.fit_to_view(10_000.0, 10_000.0, 1.0);
         // Portrait 500 × 700: height limits, 10 km / 700 mm.
         assert!(close(canvas.meters_per_mm, 10_000.0 / 700.0, 1e-9));
-    }
-
-    #[test]
-    fn move_by_mercator_shifts_center() {
-        let mut canvas = PosterCanvas::new(45.0, -93.0);
-        let before = canvas.center_mercator();
-        canvas.move_by_mercator(1000.0, -500.0);
-        let after = canvas.center_mercator();
-        assert!(close(after.x - before.x, 1000.0, 1e-6));
-        assert!(close(after.y - before.y, -500.0, 1e-6));
     }
 }

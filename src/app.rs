@@ -27,6 +27,9 @@ pub struct ArtMapperApp {
     canvas: PosterCanvas,
     /// Recenter the canvas on the view and fit it on the next frame.
     fit_canvas: bool,
+    /// The canvas frame on screen, from the previous frame.
+    frame_rect: Option<egui::Rect>,
+    dragging_canvas: bool,
 }
 
 impl ArtMapperApp {
@@ -44,6 +47,8 @@ impl ArtMapperApp {
             message: None,
             canvas: PosterCanvas::new(START.0, START.1),
             fit_canvas: true,
+            frame_rect: None,
+            dragging_canvas: false,
         }
     }
 
@@ -161,6 +166,11 @@ impl eframe::App for ArtMapperApp {
                 ui.label(format!("Zoom: {zoom:.1}"));
             });
 
+        // Dragging inside the frame moves the canvas; dragging outside pans the map.
+        let hover = ui.input(|i| i.pointer.hover_pos());
+        let over_frame = matches!((self.frame_rect, hover), (Some(r), Some(p)) if r.contains(p));
+        let panning = !(over_frame || self.dragging_canvas);
+
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
@@ -169,17 +179,41 @@ impl eframe::App for ArtMapperApp {
                     &mut self.map_memory,
                     start_position(),
                 )
+                .panning(panning)
                 .show(ui, |ui, response, projector, _memory| {
                     if std::mem::take(&mut self.fit_canvas) {
                         fit_canvas_to_view(&mut self.canvas, projector);
                     }
+
+                    if response.drag_started() && over_frame {
+                        self.dragging_canvas = true;
+                    }
+                    if self.dragging_canvas {
+                        if response.dragged() {
+                            move_canvas_by_pixels(
+                                &mut self.canvas,
+                                projector,
+                                response.drag_delta(),
+                            );
+                        }
+                        if !response.dragged() || response.drag_stopped() {
+                            self.dragging_canvas = false;
+                        }
+                    }
+                    if self.dragging_canvas {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    } else if over_frame {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+
                     let frame = overlay::canvas_screen_rect(projector, &self.canvas);
+                    self.frame_rect = Some(frame);
                     overlay::paint_frame(
                         ui,
                         response.rect,
                         frame,
                         &canvas_label(&self.canvas),
-                        false,
+                        over_frame || self.dragging_canvas,
                     );
                     draw_attribution(ui, response.rect);
                 });
@@ -198,6 +232,14 @@ fn fit_canvas_to_view(canvas: &mut PosterCanvas, projector: &Projector) {
     canvas.center_lat = center.y();
     canvas.center_lon = center.x();
     canvas.fit_to_view((se.x - nw.x).abs(), (nw.y - se.y).abs(), 0.85);
+}
+
+/// Moves the canvas by a screen offset, following the pointer.
+fn move_canvas_by_pixels(canvas: &mut PosterCanvas, projector: &Projector, delta: egui::Vec2) {
+    let center = projector.project(lat_lon(canvas.center_lat, canvas.center_lon));
+    let moved = projector.unproject(center + delta);
+    canvas.center_lat = moved.y();
+    canvas.center_lon = moved.x();
 }
 
 fn canvas_label(canvas: &PosterCanvas) -> String {
