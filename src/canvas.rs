@@ -22,6 +22,29 @@ pub const PAPER_PRESETS: &[(&str, f64, f64)] = &[
     ("A1", 594.0, 841.0),
 ];
 
+/// Share of the paper height used by the caption.
+pub const CAPTION_FRACTION: f64 = 0.15;
+
+/// Where the caption goes on the poster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CaptionPlacement {
+    /// In its own band under the map.
+    #[default]
+    Below,
+    /// In its own band above the map.
+    Above,
+    /// On top of the map near the bottom, with the map fading out behind it.
+    OnMap,
+}
+
+impl CaptionPlacement {
+    pub const ALL: [(Self, &'static str); 3] = [
+        (Self::Below, "Below"),
+        (Self::Above, "Above"),
+        (Self::OnMap, "On map"),
+    ];
+}
+
 /// Web Mercator coordinates in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Mercator {
@@ -66,6 +89,8 @@ pub struct PosterCanvas {
     pub center_lon: f64,
     /// Ground metres per millimetre of paper, measured at the canvas center.
     pub meters_per_mm: f64,
+    #[serde(default)]
+    pub caption: CaptionPlacement,
 }
 
 impl PosterCanvas {
@@ -76,6 +101,7 @@ impl PosterCanvas {
             center_lat,
             center_lon,
             meters_per_mm: 40.0,
+            caption: CaptionPlacement::default(),
         }
     }
 
@@ -109,7 +135,17 @@ impl PosterCanvas {
             .position(|&(_, w, h)| (w - short).abs() < 0.5 && (h - long).abs() < 0.5)
     }
 
-    /// Ground size covered by the poster, in metres (width, height).
+    /// Height of the paper left for the map, in millimetres.
+    pub fn map_height_mm(&self) -> f64 {
+        match self.caption {
+            CaptionPlacement::OnMap => self.height_mm,
+            CaptionPlacement::Below | CaptionPlacement::Above => {
+                self.height_mm * (1.0 - CAPTION_FRACTION)
+            }
+        }
+    }
+
+    /// Ground size covered by the whole paper, in metres (width, height).
     pub fn ground_size_m(&self) -> (f64, f64) {
         (
             self.width_mm * self.meters_per_mm,
@@ -205,6 +241,14 @@ mod tests {
         let lon_span = 20_000.0 / (111_320.0 * 45f64.to_radians().cos());
         assert!(close(b.east - b.west, lon_span, 0.002));
         assert!(b.south < 45.0 && b.north > 45.0);
+    }
+
+    #[test]
+    fn caption_band_takes_map_space_unless_on_map() {
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        assert!(close(canvas.map_height_mm(), 700.0 * 0.85, 1e-9));
+        canvas.caption = CaptionPlacement::OnMap;
+        assert!(close(canvas.map_height_mm(), 700.0, 1e-9));
     }
 
     #[test]

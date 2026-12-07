@@ -1,4 +1,4 @@
-use crate::canvas::{PAPER_PRESETS, PosterCanvas};
+use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::overlay;
 use eframe::egui;
@@ -121,6 +121,13 @@ impl ArtMapperApp {
             }
         });
 
+        ui.horizontal(|ui| {
+            ui.label("Caption");
+            for (placement, name) in CaptionPlacement::ALL {
+                ui.selectable_value(&mut canvas.caption, placement, name);
+            }
+        });
+
         ui.add_space(4.0);
         ui.label("Scale");
         let mut meters_per_mm = canvas.meters_per_mm;
@@ -136,14 +143,15 @@ impl ArtMapperApp {
             let zoom = self.map_memory.zoom() + (canvas.meters_per_mm / meters_per_mm).log2();
             let _ = self.map_memory.set_zoom(zoom);
         }
-        let (ground_w, ground_h) = canvas.ground_size_m();
+        let ground_w = canvas.width_mm * canvas.meters_per_mm;
+        let ground_h = canvas.map_height_mm() * canvas.meters_per_mm;
         ui.label(format!(
             "1 cm = {} m  ·  1:{}",
             format_number(canvas.meters_per_mm * 10.0),
             format_number(canvas.scale_denominator())
         ));
         ui.label(format!(
-            "Area: {:.1} × {:.1} km",
+            "Map area: {:.1} × {:.1} km",
             ground_w / 1000.0,
             ground_h / 1000.0
         ));
@@ -238,7 +246,13 @@ impl eframe::App for ArtMapperApp {
                         self.canvas.height_mm,
                     );
                     sync_canvas_with_view(&mut self.canvas, projector, frame);
-                    overlay::paint_frame(ui, response.rect, frame, &canvas_label(&self.canvas));
+                    overlay::paint_frame(
+                        ui,
+                        response.rect,
+                        frame,
+                        self.canvas.caption,
+                        &canvas_label(&self.canvas),
+                    );
                     draw_attribution(ui, response.rect);
                 });
             });
