@@ -2,6 +2,7 @@
 
 pub mod multipolygon;
 pub mod overpass;
+pub mod tilefile;
 
 use std::collections::{HashMap, HashSet};
 
@@ -141,7 +142,7 @@ pub enum Geometry {
 }
 
 /// Identifies an OSM element, used to drop duplicates across download tiles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ElementId {
     Way(u64),
     Relation(u64),
