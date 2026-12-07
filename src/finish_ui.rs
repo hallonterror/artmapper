@@ -9,19 +9,23 @@ use crate::text::fonts;
 pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish, canvas: &PosterCanvas) {
     let caption = &mut finish.caption;
     text_row(ui, "Title", &mut caption.title, "MINNEAPOLIS");
+    // Button first, from the right, so the text box takes exactly what is
+    // left. Asking for more than the panel has makes the panel grow.
     ui.horizontal(|ui| {
-        ui.add(
-            egui::TextEdit::singleline(&mut caption.subtitle)
-                .hint_text("Subtitle")
-                .desired_width(ui.available_width() - 90.0),
-        );
-        if ui
-            .small_button("Coordinates")
-            .on_hover_text("Use the poster's centre as the subtitle")
-            .clicked()
-        {
-            caption.subtitle = coordinates(canvas.center_lat, canvas.center_lon);
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .small_button("Coordinates")
+                .on_hover_text("Use the poster's centre as the subtitle")
+                .clicked()
+            {
+                caption.subtitle = coordinates(canvas.center_lat, canvas.center_lon);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut caption.subtitle)
+                    .hint_text("Subtitle")
+                    .desired_width(ui.available_width()),
+            );
+        });
     });
     text_row(ui, "Detail", &mut caption.detail, "MINNESOTA");
 
@@ -77,7 +81,7 @@ pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
 }
 
 pub fn fade_ui(ui: &mut egui::Ui, fade: &mut Fade) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label("Fade");
         for (mode, name) in FadeMode::ALL {
             ui.selectable_value(&mut fade.mode, mode, name);
@@ -130,6 +134,31 @@ pub fn title_from_place(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The side panel is resizable and grows to fit what it holds, so a row
+    /// that asks for more than the available width makes it grow on every
+    /// frame. Each control must fit the width it is given.
+    #[test]
+    fn caption_controls_fit_the_panel_width() {
+        let ctx = egui::Context::default();
+        let mut finish = Finish::default();
+        let mut canvas = PosterCanvas::new(45.0, -93.0);
+        for width in [220.0, 280.0, 400.0] {
+            let mut used = 0.0;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.allocate_ui(egui::vec2(width, 2000.0), |ui| {
+                    ui.set_max_width(width);
+                    caption_ui(ui, &mut finish, &canvas);
+                    border_ui(ui, &mut canvas);
+                    fade_ui(ui, &mut finish.fade);
+                    attribution_ui(ui, &mut finish);
+                    used = ui.min_rect().width();
+                });
+            });
+            output.textures_delta.clear();
+            assert!(used <= width + 0.5, "{used} > {width}");
+        }
+    }
 
     #[test]
     fn formats_coordinates_and_titles() {
