@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use eframe::egui;
 
 use crate::canvas::PosterCanvas;
+use crate::finish::{Finish, decorations};
 use crate::osm::local::{self, Region};
 use crate::osm::overpass::{self, TileKey};
 use crate::osm::{Feature, MapData};
@@ -267,6 +268,7 @@ fn download_worker(
 pub struct PreviewKey {
     pub canvas: PosterCanvas,
     pub style: Style,
+    pub finish: Finish,
     pub px_per_mm: f32,
     pub data: usize,
 }
@@ -309,7 +311,8 @@ impl PreviewRenderer {
         self.requested = Some(key.clone());
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let scene = Scene::build(&data, &key.canvas);
+            let decor = decorations(&key.canvas, &key.style, &key.finish);
+            let scene = Scene::build(&data, &key.canvas).finished(decor);
             if let Some(pixmap) = render::render(&scene, &key.style, key.px_per_mm) {
                 let size = [pixmap.width() as usize, pixmap.height() as usize];
                 let image = egui::ColorImage::from_rgba_premultiplied(size, pixmap.data());
@@ -358,6 +361,7 @@ mod tests {
         let key = PreviewKey {
             canvas,
             style: Style::classic(),
+            finish: Finish::default(),
             px_per_mm: 2.0,
             data: Arc::as_ptr(&data) as usize,
         };

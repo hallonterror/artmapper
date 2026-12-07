@@ -1,0 +1,143 @@
+//! Side-panel controls for the caption, border and fade.
+
+use eframe::egui;
+
+use crate::canvas::{BorderStyle, PosterCanvas};
+use crate::finish::{Fade, FadeMode, Finish};
+use crate::text::fonts;
+
+pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish, canvas: &PosterCanvas) {
+    let caption = &mut finish.caption;
+    text_row(ui, "Title", &mut caption.title, "MINNEAPOLIS");
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut caption.subtitle)
+                .hint_text("Subtitle")
+                .desired_width(ui.available_width() - 90.0),
+        );
+        if ui
+            .small_button("Coordinates")
+            .on_hover_text("Use the poster's centre as the subtitle")
+            .clicked()
+        {
+            caption.subtitle = coordinates(canvas.center_lat, canvas.center_lon);
+        }
+    });
+    text_row(ui, "Detail", &mut caption.detail, "MINNESOTA");
+
+    let fonts = fonts();
+    let shown = if caption.font.is_empty() {
+        format!("Default ({})", fonts.default_family())
+    } else {
+        caption.font.clone()
+    };
+    egui::ComboBox::from_label("Font")
+        .selected_text(shown)
+        .height(400.0)
+        .show_ui(ui, |ui| {
+            ui.selectable_value(
+                &mut caption.font,
+                String::new(),
+                format!("Default ({})", fonts.default_family()),
+            );
+            for family in fonts.families() {
+                ui.selectable_value(&mut caption.font, family.clone(), family);
+            }
+        });
+    ui.add(
+        egui::Slider::new(&mut caption.title_scale, 0.5..=1.5)
+            .text("Title size")
+            .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+    );
+}
+
+pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
+    egui::ComboBox::from_label("Border")
+        .selected_text(
+            BorderStyle::ALL
+                .iter()
+                .find(|(b, _)| *b == canvas.border)
+                .map_or("", |(_, name)| name),
+        )
+        .show_ui(ui, |ui| {
+            for (style, name) in BorderStyle::ALL {
+                ui.selectable_value(&mut canvas.border, style, name);
+            }
+        });
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::DragValue::new(&mut canvas.margin_mm)
+                .range(0.0..=100.0)
+                .speed(0.5)
+                .max_decimals(0)
+                .suffix(" mm"),
+        );
+        ui.label("White margin");
+    });
+}
+
+pub fn fade_ui(ui: &mut egui::Ui, fade: &mut Fade) {
+    ui.horizontal(|ui| {
+        ui.label("Fade");
+        for (mode, name) in FadeMode::ALL {
+            ui.selectable_value(&mut fade.mode, mode, name);
+        }
+    });
+    ui.add_enabled_ui(fade.mode != FadeMode::Off, |ui| {
+        ui.add(
+            egui::Slider::new(&mut fade.reach, 0.03..=0.5)
+                .text("Reach")
+                .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+        )
+        .on_hover_text("How far into the map the fade goes");
+        ui.add(egui::Slider::new(&mut fade.curve, 0.5..=4.0).text("Curve"))
+            .on_hover_text("Higher keeps the map clear longer, then fades quickly");
+    });
+}
+
+pub fn attribution_ui(ui: &mut egui::Ui, finish: &mut Finish) {
+    ui.checkbox(&mut finish.attribution, "Credit OpenStreetMap")
+        .on_hover_text(
+            "Prints \"© OpenStreetMap contributors\" in a corner. The data licence \
+             asks for this on anything you show or share.",
+        );
+}
+
+fn text_row(ui: &mut egui::Ui, hint: &str, text: &mut String, example: &str) {
+    ui.add(
+        egui::TextEdit::singleline(text)
+            .hint_text(format!("{hint}, e.g. {example}"))
+            .desired_width(f32::INFINITY),
+    );
+}
+
+/// "44.9778° N · 93.2650° W"
+pub fn coordinates(lat: f64, lon: f64) -> String {
+    format!(
+        "{:.4}° {} · {:.4}° {}",
+        lat.abs(),
+        if lat >= 0.0 { 'N' } else { 'S' },
+        lon.abs(),
+        if lon >= 0.0 { 'E' } else { 'W' }
+    )
+}
+
+/// A title from a place name: "Minneapolis, Hennepin County, …" → "MINNEAPOLIS".
+pub fn title_from_place(name: &str) -> String {
+    name.split(',').next().unwrap_or(name).trim().to_uppercase()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_coordinates_and_titles() {
+        assert_eq!(coordinates(44.97781, -93.26501), "44.9778° N · 93.2650° W");
+        assert_eq!(coordinates(-33.9, 151.2), "33.9000° S · 151.2000° E");
+        assert_eq!(
+            title_from_place("Saint Paul, Ramsey County, Minnesota, United States"),
+            "SAINT PAUL"
+        );
+    }
+}

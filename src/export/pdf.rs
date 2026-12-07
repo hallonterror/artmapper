@@ -2,9 +2,10 @@
 
 use std::io::Write;
 
-use pdf_writer::types::{LineCapStyle, LineJoinStyle};
-use pdf_writer::{Content, Filter, Finish, Pdf, Rect, Ref, TextStr};
+use pdf_writer::types::{FunctionShadingType, LineCapStyle, LineJoinStyle, MaskType};
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, TextStr};
 
+use crate::finish::{Decor, Seg};
 use crate::geom::Pt;
 use crate::render::drawn_layers;
 use crate::scene::Scene;
@@ -77,6 +78,49 @@ pub fn write(scene: &Scene, style: &Style) -> Vec<u8> {
     }
     content.restore_state();
 
+    // Fades are drawn as the paper colour through a soft mask: a grey
+    // gradient per fade piece, white where the paper covers the map.
+    let fades: Vec<&Decor> = scene
+        .decor
+        .iter()
+        .filter(|d| matches!(d, Decor::Fade { .. }))
+        .collect();
+    let fade_color = fades.iter().find_map(|d| match d {
+        Decor::Fade { color, .. } => Some(*color),
+        _ => None,
+    });
+    if let Some(color) = fade_color {
+        content.save_state();
+        content.set_parameters(Name(b"Fade"));
+        fill_rgb(&mut content, color);
+        content.rect(0.0, 0.0, w, h).fill_nonzero();
+        content.restore_state();
+    }
+    for item in &scene.decor {
+        match item {
+            Decor::Fill { path, color } => {
+                fill_rgb(&mut content, *color);
+                segs(&mut content, path);
+                content.fill_nonzero();
+            }
+            Decor::Stroke {
+                path,
+                color,
+                width_mm,
+            } => {
+                let (r, g, b) = unit(*color);
+                content
+                    .set_stroke_rgb(r, g, b)
+                    .set_line_width(*width_mm as f32)
+                    .set_line_cap(LineCapStyle::ButtCap)
+                    .set_line_join(LineJoinStyle::MiterJoin);
+                segs(&mut content, path);
+                content.stroke();
+            }
+            Decor::Fade { .. } => {}
+        }
+    }
+
     let raw = content.finish();
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     let compressed = encoder
@@ -87,12 +131,22 @@ pub fn write(scene: &Scene, style: &Style) -> Vec<u8> {
     let mut pdf = Pdf::new();
     pdf.catalog(catalog).pages(pages);
     pdf.pages(pages).kids([page]).count(1);
+    let fade_state = Ref::new(6);
     let mut page_writer = pdf.page(page);
     page_writer
         .media_box(Rect::new(0.0, 0.0, w * PT_PER_MM, h * PT_PER_MM))
         .parent(pages)
         .contents(contents);
+    if !fades.is_empty() {
+        page_writer
+            .resources()
+            .ext_g_states()
+            .pair(Name(b"Fade"), fade_state);
+    }
     page_writer.finish();
+    if !fades.is_empty() {
+        write_fade_mask(&mut pdf, fade_state, &fades, w, h);
+    }
     pdf.stream(contents, &compressed)
         .filter(Filter::FlateDecode);
     pdf.document_info(info)
@@ -100,6 +154,110 @@ pub fn write(scene: &Scene, style: &Style) -> Vec<u8> {
         .subject(TextStr("Map data © OpenStreetMap contributors"))
         .creator(TextStr("ArtMapper"));
     pdf.finish()
+}
+
+/// The soft mask for the fades: one axial grey shading per piece, clipped
+/// to its polygon, on black.
+fn write_fade_mask(pdf: &mut Pdf, state: Ref, fades: &[&Decor], w: f32, h: f32) {
+    let group = Ref::new(7);
+    let mut next = 8;
+    let mut mask = Content::new();
+    let mut shadings = Vec::new();
+    for (i, fade) in fades.iter().enumerate() {
+        let Decor::Fade {
+            polygon,
+            from,
+            to,
+            curve,
+            ..
+        } = fade
+        else {
+            continue;
+        };
+        let function = Ref::new(next);
+        let shading = Ref::new(next + 1);
+        next += 2;
+        // From `to` (clear) to `from` (opaque): value s^curve, which is
+        // (1 - t)^curve measured from `from`.
+        pdf.exponential_function(function)
+            .domain([0.0, 1.0])
+            .c0([0.0])
+            .c1([1.0])
+            .n(*curve as f32);
+        let mut sh = pdf.function_shading(shading);
+        sh.shading_type(FunctionShadingType::Axial);
+        sh.color_space().device_gray();
+        sh.coords([to.x as f32, to.y as f32, from.x as f32, from.y as f32])
+            .function(function)
+            .extend([true, true]);
+        sh.finish();
+
+        let name = format!("Sh{i}");
+        mask.save_state();
+        polyline(&mut mask, polygon);
+        mask.close_path().clip_nonzero().end_path();
+        mask.shading(Name(name.as_bytes()));
+        mask.restore_state();
+        shadings.push((name, shading));
+    }
+    let mask = mask.finish();
+    let mut form = pdf.form_xobject(group, &mask);
+    form.bbox(Rect::new(0.0, 0.0, w, h));
+    form.group().transparency().color_space().device_gray();
+    {
+        let mut resources = form.resources();
+        let mut dict = resources.shadings();
+        for (name, shading) in &shadings {
+            dict.pair(Name(name.as_bytes()), *shading);
+        }
+    }
+    form.finish();
+    pdf.ext_graphics(state)
+        .soft_mask()
+        .subtype(MaskType::Luminosity)
+        .group(group);
+}
+
+fn segs(content: &mut Content, segs: &[Seg]) {
+    let mut current = Pt::new(0.0, 0.0);
+    for seg in segs {
+        match *seg {
+            Seg::Move(p) => {
+                content.move_to(p.x as f32, p.y as f32);
+                current = p;
+            }
+            Seg::Line(p) => {
+                content.line_to(p.x as f32, p.y as f32);
+                current = p;
+            }
+            Seg::Quad(a, p) => {
+                // PDF has only cubic curves; raise the quadratic's degree.
+                let c1 = Pt::new(
+                    current.x + 2.0 / 3.0 * (a.x - current.x),
+                    current.y + 2.0 / 3.0 * (a.y - current.y),
+                );
+                let c2 = Pt::new(p.x + 2.0 / 3.0 * (a.x - p.x), p.y + 2.0 / 3.0 * (a.y - p.y));
+                content.cubic_to(
+                    c1.x as f32,
+                    c1.y as f32,
+                    c2.x as f32,
+                    c2.y as f32,
+                    p.x as f32,
+                    p.y as f32,
+                );
+                current = p;
+            }
+            Seg::Cubic(a, b, p) => {
+                content.cubic_to(
+                    a.x as f32, a.y as f32, b.x as f32, b.y as f32, p.x as f32, p.y as f32,
+                );
+                current = p;
+            }
+            Seg::Close => {
+                content.close_path();
+            }
+        }
+    }
 }
 
 fn polyline(content: &mut Content, points: &[Pt]) {

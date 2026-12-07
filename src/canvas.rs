@@ -24,8 +24,60 @@ pub const PAPER_PRESETS: &[(&str, f64, f64)] = &[
     ("A1", 594.0, 841.0),
 ];
 
-/// Share of the paper height used by the caption.
+/// Share of the height inside the border used by the caption.
 pub const CAPTION_FRACTION: f64 = 0.15;
+/// Default white margin around the border, as a share of the short side.
+const MARGIN_FRACTION: f64 = 0.04;
+
+/// Lines drawn around the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum BorderStyle {
+    /// No lines; the margin alone frames the map.
+    #[default]
+    None,
+    Single,
+    Double,
+    /// A heavy outer line and a thin inner one, as on the Stockholm poster.
+    ThickThin,
+}
+
+impl BorderStyle {
+    pub const ALL: [(Self, &'static str); 4] = [
+        (Self::None, "None"),
+        (Self::Single, "Single line"),
+        (Self::Double, "Double line"),
+        (Self::ThickThin, "Thick and thin"),
+    ];
+
+    /// Line widths from the outside in, and the gap between them, in mm on
+    /// a 50 × 70 cm poster.
+    fn lines(self) -> (&'static [f64], f64) {
+        match self {
+            Self::None => (&[], 0.0),
+            Self::Single => (&[0.35], 0.0),
+            Self::Double => (&[0.35, 0.35], 1.2),
+            Self::ThickThin => (&[0.9, 0.25], 1.2),
+        }
+    }
+}
+
+/// A border line: the rectangle along the middle of the line, and its width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BorderLine {
+    pub rect: Bounds,
+    pub width_mm: f64,
+}
+
+/// Where everything sits on the paper, in mm from the top left.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    /// Inside the margin: the outer edge of the border.
+    pub content: Bounds,
+    pub lines: Vec<BorderLine>,
+    pub map: Bounds,
+    /// The area for the caption text.
+    pub caption: Bounds,
+}
 
 /// Where the caption goes on the poster.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -93,6 +145,11 @@ pub struct PosterCanvas {
     pub meters_per_mm: f64,
     #[serde(default)]
     pub caption: CaptionPlacement,
+    #[serde(default)]
+    pub border: BorderStyle,
+    /// White space between the paper edge and the border.
+    #[serde(default)]
+    pub margin_mm: f64,
 }
 
 impl PosterCanvas {
@@ -104,6 +161,8 @@ impl PosterCanvas {
             center_lon,
             meters_per_mm: 40.0,
             caption: CaptionPlacement::default(),
+            border: BorderStyle::ThickThin,
+            margin_mm: 500.0 * MARGIN_FRACTION,
         }
     }
 
@@ -138,31 +197,60 @@ impl PosterCanvas {
     }
 
     /// Height of the paper left for the map, in millimetres.
-    pub fn map_height_mm(&self) -> f64 {
-        match self.caption {
-            CaptionPlacement::OnMap => self.height_mm,
-            CaptionPlacement::Below | CaptionPlacement::Above => {
-                self.height_mm * (1.0 - CAPTION_FRACTION)
+    /// Scales border lines with the paper so they look the same on any size.
+    pub fn line_scale(&self) -> f64 {
+        (self.width_mm.min(self.height_mm) / 500.0).clamp(0.5, 2.0)
+    }
+
+    pub fn layout(&self) -> Layout {
+        let m = self
+            .margin_mm
+            .clamp(0.0, self.width_mm.min(self.height_mm) / 4.0);
+        let content = Bounds::new(m, m, self.width_mm - m, self.height_mm - m);
+
+        let (widths, gap) = self.border.lines();
+        let k = self.line_scale();
+        let mut lines = Vec::new();
+        let mut inset = 0.0;
+        for (i, w) in widths.iter().enumerate() {
+            if i > 0 {
+                inset += gap * k;
             }
+            let w = w * k;
+            lines.push(BorderLine {
+                rect: shrink(&content, inset + w / 2.0),
+                width_mm: w,
+            });
+            inset += w;
+        }
+        let inner = shrink(&content, inset);
+
+        let band = (inner.max.y - inner.min.y) * CAPTION_FRACTION;
+        let top = Bounds::new(inner.min.x, inner.min.y, inner.max.x, inner.min.y + band);
+        let bottom = Bounds::new(inner.min.x, inner.max.y - band, inner.max.x, inner.max.y);
+        let (map, caption) = match self.caption {
+            CaptionPlacement::Above => (
+                Bounds::new(inner.min.x, top.max.y, inner.max.x, inner.max.y),
+                top,
+            ),
+            CaptionPlacement::Below => (
+                Bounds::new(inner.min.x, inner.min.y, inner.max.x, bottom.min.y),
+                bottom,
+            ),
+            CaptionPlacement::OnMap => (inner, bottom),
+        };
+        Layout {
+            content,
+            lines,
+            map,
+            caption,
         }
     }
 
-    /// The part of the paper the map is drawn in, in paper millimetres
-    /// (origin top-left, y down).
     pub fn map_rect_mm(&self) -> Bounds {
-        let map_h = self.map_height_mm();
-        match self.caption {
-            CaptionPlacement::Above => {
-                Bounds::new(0.0, self.height_mm - map_h, self.width_mm, self.height_mm)
-            }
-            CaptionPlacement::Below | CaptionPlacement::OnMap => {
-                Bounds::new(0.0, 0.0, self.width_mm, map_h)
-            }
-        }
+        self.layout().map
     }
 
-    /// Projects a geographic point onto the paper, in millimetres from the
-    /// top-left corner.
     pub fn project_mm(&self, lat: f64, lon: f64) -> Pt {
         let c = self.center_mercator();
         let m = Mercator::from_lat_lon(lat, lon);
@@ -231,6 +319,10 @@ impl PosterCanvas {
     }
 }
 
+fn shrink(b: &Bounds, by: f64) -> Bounds {
+    Bounds::new(b.min.x + by, b.min.y + by, b.max.x - by, b.max.y - by)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,20 +375,39 @@ mod tests {
         assert!(close(bottom_right.x, 500.0, 1e-6) && close(bottom_right.y, 700.0, 1e-6));
     }
 
-    #[test]
-    fn map_rect_leaves_room_for_the_caption() {
+    fn full_bleed() -> PosterCanvas {
         let mut canvas = PosterCanvas::new(45.0, -93.0);
-        assert_eq!(canvas.map_rect_mm().max.y, 595.0);
-        canvas.caption = CaptionPlacement::Above;
-        assert_eq!(canvas.map_rect_mm().min.y, 105.0);
+        canvas.border = BorderStyle::None;
+        canvas.margin_mm = 0.0;
+        canvas
     }
 
     #[test]
-    fn caption_band_takes_map_space_unless_on_map() {
-        let mut canvas = PosterCanvas::new(45.0, -93.0);
-        assert!(close(canvas.map_height_mm(), 700.0 * 0.85, 1e-9));
+    fn map_rect_leaves_room_for_the_caption() {
+        let mut canvas = full_bleed();
+        assert_eq!(canvas.map_rect_mm().max.y, 595.0);
+        canvas.caption = CaptionPlacement::Above;
+        assert_eq!(canvas.map_rect_mm().min.y, 105.0);
         canvas.caption = CaptionPlacement::OnMap;
-        assert!(close(canvas.map_height_mm(), 700.0, 1e-9));
+        assert_eq!(canvas.map_rect_mm().max.y, 700.0);
+        assert_eq!(canvas.layout().caption.min.y, 595.0);
+    }
+
+    #[test]
+    fn border_and_margin_frame_the_map() {
+        let canvas = PosterCanvas::new(45.0, -93.0);
+        let layout = canvas.layout();
+        assert_eq!(layout.content.min.x, 20.0);
+        // Thick and thin: 0.9 + 1.2 + 0.25 mm inside the margin.
+        assert!(close(layout.map.min.x, 22.35, 1e-9));
+        assert_eq!(layout.lines.len(), 2);
+        assert!(close(layout.lines[0].rect.min.x, 20.45, 1e-9));
+        assert!(close(layout.lines[1].rect.min.x, 22.225, 1e-9));
+        // The caption sits inside the border, under the map.
+        assert_eq!(
+            layout.caption.max.y,
+            layout.map.max.y + (layout.caption.max.y - layout.caption.min.y)
+        );
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::canvas::PosterCanvas;
+use crate::finish::Finish;
 use crate::style::Style;
 
 pub const EXTENSION: &str = "artmap";
@@ -15,14 +16,17 @@ pub struct Project {
     pub version: u32,
     pub canvas: PosterCanvas,
     pub style: Style,
+    #[serde(default)]
+    pub finish: Finish,
 }
 
 impl Project {
-    pub fn new(canvas: PosterCanvas, style: Style) -> Self {
+    pub fn new(canvas: PosterCanvas, style: Style, finish: Finish) -> Self {
         Self {
             version: VERSION,
             canvas,
             style,
+            finish,
         }
     }
 
@@ -58,7 +62,9 @@ mod tests {
         let mut canvas = PosterCanvas::new(44.98, -93.17);
         canvas.caption = CaptionPlacement::OnMap;
         canvas.rotate_paper();
-        let project = Project::new(canvas, Preset::Night.style());
+        let mut finish = Finish::default();
+        finish.caption.title = "SAINT PAUL".into();
+        let project = Project::new(canvas, Preset::Night.style(), finish);
 
         let path =
             std::env::temp_dir().join(format!("artmapper-test-{}.artmap", std::process::id()));
@@ -70,7 +76,11 @@ mod tests {
 
     #[test]
     fn rejects_files_from_newer_versions() {
-        let mut project = Project::new(PosterCanvas::new(0.0, 0.0), Style::classic());
+        let mut project = Project::new(
+            PosterCanvas::new(0.0, 0.0),
+            Style::classic(),
+            Finish::default(),
+        );
         project.version = VERSION + 1;
         let path =
             std::env::temp_dir().join(format!("artmapper-newer-{}.artmap", std::process::id()));

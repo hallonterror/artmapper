@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use super::mm;
+use crate::finish::{Decor, Seg};
 use crate::geom::Pt;
 use crate::render::drawn_layers;
 use crate::scene::Scene;
@@ -65,8 +66,91 @@ pub fn write(scene: &Scene, style: &Style) -> String {
         }
         out.push_str("</g>\n");
     }
-    out.push_str("</g>\n</svg>\n");
+    out.push_str("</g>\n");
+    write_decor(&mut out, &scene.decor);
+    out.push_str("</svg>\n");
     out
+}
+
+/// Border, caption and fade, over the map.
+fn write_decor(out: &mut String, decor: &[Decor]) {
+    if decor.is_empty() {
+        return;
+    }
+    out.push_str(
+        "<g id=\"finish\" inkscape:groupmode=\"layer\" inkscape:label=\"Caption and border\">\n",
+    );
+    for (i, item) in decor.iter().enumerate() {
+        match item {
+            Decor::Fill { path, color } => {
+                let _ = writeln!(
+                    out,
+                    r#"<path fill="{}" d="{}"/>"#,
+                    hex(*color),
+                    seg_data(path)
+                );
+            }
+            Decor::Stroke {
+                path,
+                color,
+                width_mm,
+            } => {
+                let _ = writeln!(
+                    out,
+                    r#"<path fill="none" stroke="{}" stroke-width="{}" d="{}"/>"#,
+                    hex(*color),
+                    mm(*width_mm),
+                    seg_data(path)
+                );
+            }
+            Decor::Fade {
+                polygon,
+                from,
+                to,
+                color,
+                curve,
+            } => {
+                let _ = writeln!(
+                    out,
+                    r#"<linearGradient id="fade{i}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}">"#,
+                    mm(from.x),
+                    mm(from.y),
+                    mm(to.x),
+                    mm(to.y)
+                );
+                for step in 0..=16 {
+                    let t = f64::from(step) / 16.0;
+                    let _ = writeln!(
+                        out,
+                        r#"<stop offset="{t:.4}" stop-color="{}" stop-opacity="{:.4}"/>"#,
+                        hex(*color),
+                        Decor::fade_alpha(t, *curve)
+                    );
+                }
+                out.push_str("</linearGradient>\n");
+                let mut d = String::new();
+                path_data(&mut d, polygon, true);
+                let _ = writeln!(out, r#"<path fill="url(#fade{i})" d="{d}"/>"#);
+            }
+        }
+    }
+    out.push_str("</g>\n");
+}
+
+fn seg_data(segs: &[Seg]) -> String {
+    let mut d = String::new();
+    let p = |p: Pt| format!("{} {}", mm(p.x), mm(p.y));
+    for seg in segs {
+        let part = match *seg {
+            Seg::Move(a) => format!("M{}", p(a)),
+            Seg::Line(a) => format!("L{}", p(a)),
+            Seg::Quad(a, b) => format!("Q{} {}", p(a), p(b)),
+            Seg::Cubic(a, b, c) => format!("C{} {} {}", p(a), p(b), p(c)),
+            Seg::Close => "Z".into(),
+        };
+        d.push_str(&part);
+    }
+    d
 }
 
 fn path_data(d: &mut String, points: &[Pt], close: bool) {

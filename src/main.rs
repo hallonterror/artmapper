@@ -3,6 +3,8 @@ mod canvas;
 mod data_ui;
 mod export;
 mod export_ui;
+mod finish;
+mod finish_ui;
 mod geocode;
 mod geom;
 mod loader;
@@ -13,6 +15,7 @@ mod render;
 mod scene;
 mod style;
 mod style_ui;
+mod text;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

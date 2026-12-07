@@ -9,6 +9,7 @@ use eframe::egui;
 
 use crate::canvas::PosterCanvas;
 use crate::export::{self, DPI_CHOICES, Format};
+use crate::finish::{Finish, decorations};
 use crate::osm::MapData;
 use crate::scene::Scene;
 use crate::style::Style;
@@ -38,6 +39,7 @@ impl ExportPanel {
         ui: &mut egui::Ui,
         canvas: &PosterCanvas,
         style: &Style,
+        finish: &Finish,
         data: Option<Arc<MapData>>,
     ) {
         if let Some(rx) = &self.running
@@ -98,7 +100,14 @@ impl ExportPanel {
                     .set_file_name(default_name(canvas, self.format))
                     .save_file()
             {
-                self.start(path, canvas.clone(), style.clone(), data, ui.ctx());
+                self.start(
+                    path,
+                    canvas.clone(),
+                    style.clone(),
+                    finish.clone(),
+                    data,
+                    ui.ctx(),
+                );
             }
         });
         if !has_data && !busy {
@@ -120,6 +129,7 @@ impl ExportPanel {
         path: PathBuf,
         canvas: PosterCanvas,
         style: Style,
+        finish: Finish,
         data: Arc<MapData>,
         ctx: &egui::Context,
     ) {
@@ -128,7 +138,8 @@ impl ExportPanel {
         self.message = None;
         let (format, dpi, ctx) = (self.format, self.dpi, ctx.clone());
         std::thread::spawn(move || {
-            let scene = Scene::build(&data, &canvas);
+            let decor = decorations(&canvas, &style, &finish);
+            let scene = Scene::build(&data, &canvas).finished(decor);
             let result = export::export(&scene, &style, format, dpi, &path).map(|()| path);
             let _ = tx.send(result);
             ctx.request_repaint();

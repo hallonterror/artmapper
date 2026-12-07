@@ -37,6 +37,21 @@ Preview the poster, then use **Export** in the side panel:
 - **PNG**: 150–600 DPI, with the DPI stored in the file. It is drawn in bands, so
   even a large poster at 600 DPI needs little memory.
 
+## Caption, border and fade
+
+Under **Caption and border**: a title, a subtitle between two short rules (the
+**Coordinates** button fills in the poster's centre) and a small bold detail line.
+Searching for a place fills in the title. Text uses any installed font; the default
+is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is installed,
+else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
+
+Borders: none, single, double, or thick and thin (as on the Stockholm poster), with an
+adjustable white margin. The optional fade covers all edges, or only the edge toward the
+caption (with the caption on the map, it clears a band behind the text). The
+"© OpenStreetMap contributors" credit is printed small in a corner unless turned off.
+
+The frame on the map shows all of this live while you place the poster.
+
 ## Status
 
 - [x] M0 – map you can pan and zoom, place search, coordinate entry
@@ -44,7 +59,7 @@ Preview the poster, then use **Export** in the side panel:
 - [x] M2 – vector data and poster preview
 - [x] M3 – styling, layer toggles and project files
 - [x] M4 – export (SVG, PDF, PNG)
-- [ ] M5 – fade, borders, caption
+- [x] M5 – fade, borders, caption
 - [ ] M6 – large areas (regional extracts done)
 
 Map data © OpenStreetMap contributors.

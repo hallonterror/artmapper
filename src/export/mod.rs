@@ -134,6 +134,8 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "needs the imported Minnesota region"]
     fn exports_minneapolis() {
+        use crate::canvas::CaptionPlacement;
+        use crate::finish::{FadeMode, Finish, decorations};
         use crate::loader::{TileStatus, TileStore};
         use crate::osm::overpass::tiles_covering;
 
@@ -158,19 +160,32 @@ pub(crate) mod tests {
                 }
             }
         };
-        let scene = Scene::build(&data, &canvas);
         let style = Style::classic();
-        for format in Format::ALL {
-            let path = dir.join(format!("minneapolis.{}", format.extension()));
-            let start = std::time::Instant::now();
-            export(&scene, &style, format, 300, &path).unwrap();
-            let size = std::fs::metadata(&path).unwrap().len();
-            eprintln!(
-                "{}: {:.1} MB in {:.1?}",
-                format.name(),
-                size as f64 / 1e6,
-                start.elapsed()
-            );
+        let mut finish = Finish::default();
+        finish.caption.title = "MINNEAPOLIS".into();
+        finish.caption.subtitle = "44.9778° N · 93.2650° W".into();
+        finish.caption.detail = "MINNESOTA".into();
+        let variants = [
+            ("onmap", CaptionPlacement::OnMap, FadeMode::TowardCaption),
+            ("below", CaptionPlacement::Below, FadeMode::AllEdges),
+        ];
+        for (name, placement, fade) in variants {
+            canvas.caption = placement;
+            finish.fade.mode = fade;
+            let decor = decorations(&canvas, &style, &finish);
+            let scene = Scene::build(&data, &canvas).finished(decor);
+            for format in Format::ALL {
+                let path = dir.join(format!("minneapolis-{name}.{}", format.extension()));
+                let start = std::time::Instant::now();
+                export(&scene, &style, format, 300, &path).unwrap();
+                let size = std::fs::metadata(&path).unwrap().len();
+                eprintln!(
+                    "{name} {}: {:.1} MB in {:.1?}",
+                    format.name(),
+                    size as f64 / 1e6,
+                    start.elapsed()
+                );
+            }
         }
     }
 }

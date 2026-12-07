@@ -1,10 +1,11 @@
 //! Rasterizes a poster scene with tiny-skia, for the preview and PNG export.
 
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, Rect, Stroke,
-    Transform,
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Mask, Paint, Path,
+    PathBuilder, Pixmap, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
+use crate::finish::{Decor, Seg};
 use crate::geom::Pt;
 use crate::osm::Layer;
 use crate::scene::{LayerShapes, Scene};
@@ -22,53 +23,55 @@ pub fn pixel_size(scene: &Scene, px_per_mm: f32) -> (u32, u32) {
     (px(scene.width_mm), px(scene.height_mm))
 }
 
-enum Ink {
-    Fill(Rgb),
-    Stroke(Rgb, f32),
+enum How {
+    Fill(FillRule),
+    Stroke(Stroke),
 }
 
-/// A path ready to draw, with its bounds in mm including the line width.
+/// A path ready to draw, with its vertical extent in mm including the line
+/// width, so strips can skip it.
 struct DrawOp {
     path: Path,
-    paint: Ink,
+    paint: Paint<'static>,
+    how: How,
+    /// Clipped to the map area.
+    masked: bool,
     top: f32,
     bottom: f32,
 }
 
 /// The poster as a list of paths, built once so it can be drawn in strips.
 pub struct Painter {
-    background: Rgb,
+    /// Paper colour, or `None` to leave the map area see-through.
+    background: Option<Rgb>,
+    paper: Option<Rect>,
     map_rect: Option<Rect>,
     ops: Vec<DrawOp>,
 }
 
 impl Painter {
     pub fn new(scene: &Scene, style: &Style) -> Self {
-        let mut ops = Vec::new();
-        let mut push = |path: Path, paint: Ink| {
-            let bounds = path.bounds();
-            let half = match paint {
-                Ink::Stroke(_, width) => width / 2.0,
-                Ink::Fill(_) => 0.0,
-            };
-            ops.push(DrawOp {
-                top: bounds.top() - half,
-                bottom: bounds.bottom() + half,
-                path,
-                paint,
-            });
-        };
-
+        let mut painter = Self::empty(scene, Some(style.background));
         for (_, layer_style, shapes) in drawn_layers(scene, style) {
             for rings in &shapes.areas {
                 let Some(path) = rings_path(rings) else {
                     continue;
                 };
                 if let Some(fill) = layer_style.fill {
-                    push(path.clone(), Ink::Fill(fill));
+                    painter.push(
+                        path.clone(),
+                        paint(fill),
+                        How::Fill(FillRule::EvenOdd),
+                        true,
+                    );
                 }
                 if let Some(color) = layer_style.stroke {
-                    push(path, Ink::Stroke(color, layer_style.width_mm));
+                    painter.push(
+                        path,
+                        paint(color),
+                        How::Stroke(stroke(layer_style.width_mm)),
+                        true,
+                    );
                 }
             }
 
@@ -80,69 +83,193 @@ impl Painter {
                 lines.sort_by(|a, b| top_of(a).total_cmp(&top_of(b)));
                 for batch in lines.chunks(2000) {
                     if let Some(path) = lines_path(batch) {
-                        push(path, Ink::Stroke(color, layer_style.width_mm));
+                        painter.push(
+                            path,
+                            paint(color),
+                            How::Stroke(stroke(layer_style.width_mm)),
+                            true,
+                        );
                     }
                 }
             }
         }
+        painter.push_decor(&scene.decor);
+        painter
+    }
 
+    /// Paper, border, caption and fade with the map area left clear, to lay
+    /// over the live map while placing the poster.
+    pub fn overlay(scene: &Scene, style: &Style) -> Self {
+        let mut painter = Self::empty(scene, None);
+        if let (Some(paper), Some(map)) = (painter.paper, painter.map_rect) {
+            let mut builder = PathBuilder::new();
+            builder.push_rect(paper);
+            builder.push_rect(map);
+            if let Some(path) = builder.finish() {
+                painter.push(
+                    path,
+                    paint(style.background),
+                    How::Fill(FillRule::EvenOdd),
+                    false,
+                );
+            }
+        }
+        painter.push_decor(&scene.decor);
+        painter
+    }
+
+    fn empty(scene: &Scene, background: Option<Rgb>) -> Self {
         let map = scene.map_rect;
         Self {
-            background: style.background,
+            background,
+            paper: Rect::from_xywh(0.0, 0.0, scene.width_mm as f32, scene.height_mm as f32),
             map_rect: Rect::from_ltrb(
                 map.min.x as f32,
                 map.min.y as f32,
                 map.max.x as f32,
                 map.max.y as f32,
             ),
-            ops,
+            ops: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, path: Path, paint: Paint<'static>, how: How, masked: bool) {
+        let bounds = path.bounds();
+        let half = match &how {
+            How::Stroke(s) => s.width / 2.0,
+            How::Fill(_) => 0.0,
+        };
+        self.ops.push(DrawOp {
+            top: bounds.top() - half,
+            bottom: bounds.bottom() + half,
+            path,
+            paint,
+            how,
+            masked,
+        });
+    }
+
+    fn push_decor(&mut self, decor: &[Decor]) {
+        for item in decor {
+            match item {
+                Decor::Fill { path, color } => {
+                    if let Some(path) = seg_path(path) {
+                        self.push(path, paint(*color), How::Fill(FillRule::Winding), false);
+                    }
+                }
+                Decor::Stroke {
+                    path,
+                    color,
+                    width_mm,
+                } => {
+                    if let Some(path) = seg_path(path) {
+                        let mut s = stroke(*width_mm as f32);
+                        s.line_cap = LineCap::Butt;
+                        s.line_join = LineJoin::Miter;
+                        self.push(path, paint(*color), How::Stroke(s), false);
+                    }
+                }
+                Decor::Fade {
+                    polygon,
+                    from,
+                    to,
+                    color,
+                    curve,
+                } => {
+                    let Some(path) = polygon_path(polygon) else {
+                        continue;
+                    };
+                    // Sampled stops follow the curve closely enough that no
+                    // banding shows.
+                    let stops = (0..=16)
+                        .map(|i| {
+                            let t = i as f32 / 16.0;
+                            let a = Decor::fade_alpha(f64::from(t), *curve) as f32;
+                            GradientStop::new(
+                                t,
+                                Color::from_rgba(
+                                    f32::from(color.0) / 255.0,
+                                    f32::from(color.1) / 255.0,
+                                    f32::from(color.2) / 255.0,
+                                    a,
+                                )
+                                .unwrap_or(Color::TRANSPARENT),
+                            )
+                        })
+                        .collect();
+                    let Some(shader) = LinearGradient::new(
+                        Point::from_xy(from.x as f32, from.y as f32),
+                        Point::from_xy(to.x as f32, to.y as f32),
+                        stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) else {
+                        continue;
+                    };
+                    let fade = Paint {
+                        shader,
+                        anti_alias: true,
+                        ..Paint::default()
+                    };
+                    self.push(path, fade, How::Fill(FillRule::Winding), true);
+                }
+            }
         }
     }
 
     /// Renders `height` pixel rows starting at row `top`.
     pub fn render_rows(&self, px_per_mm: f32, top: u32, width: u32, height: u32) -> Option<Pixmap> {
         let mut pixmap = Pixmap::new(width, height)?;
-        pixmap.fill(color(self.background));
+        if let Some(background) = self.background {
+            pixmap.fill(color(background));
+        }
 
         let transform = Transform::from_row(px_per_mm, 0.0, 0.0, px_per_mm, 0.0, -(top as f32));
         let mut mask = Mask::new(width, height)?;
-        mask.fill_path(
-            &PathBuilder::from_rect(self.map_rect?),
-            FillRule::Winding,
-            true,
-            transform,
-        );
+        if let Some(map_rect) = self.map_rect {
+            mask.fill_path(
+                &PathBuilder::from_rect(map_rect),
+                FillRule::Winding,
+                true,
+                transform,
+            );
+        }
 
         // Strip edges in mm, with a pixel of slack for anti-aliasing.
         let strip_top = (top as f32 - 1.0) / px_per_mm;
-        let strip_bottom = (top + height) as f32 / px_per_mm + 1.0 / px_per_mm;
+        let strip_bottom = (top + height + 1) as f32 / px_per_mm;
         for op in &self.ops {
             if op.bottom < strip_top || op.top > strip_bottom {
                 continue;
             }
-            match op.paint {
-                Ink::Fill(rgb) => {
-                    pixmap.fill_path(
-                        &op.path,
-                        &paint(rgb),
-                        FillRule::EvenOdd,
-                        transform,
-                        Some(&mask),
-                    );
-                }
-                Ink::Stroke(rgb, width_mm) => {
-                    pixmap.stroke_path(
-                        &op.path,
-                        &paint(rgb),
-                        &stroke(width_mm),
-                        transform,
-                        Some(&mask),
-                    );
-                }
+            let mask = op.masked.then_some(&mask);
+            match &op.how {
+                How::Fill(rule) => pixmap.fill_path(&op.path, &op.paint, *rule, transform, mask),
+                How::Stroke(s) => pixmap.stroke_path(&op.path, &op.paint, s, transform, mask),
             }
         }
         Some(pixmap)
     }
+}
+
+fn seg_path(segs: &[Seg]) -> Option<Path> {
+    let mut builder = PathBuilder::new();
+    for seg in segs {
+        match *seg {
+            Seg::Move(p) => builder.move_to(p.x as f32, p.y as f32),
+            Seg::Line(p) => builder.line_to(p.x as f32, p.y as f32),
+            Seg::Quad(a, p) => builder.quad_to(a.x as f32, a.y as f32, p.x as f32, p.y as f32),
+            Seg::Cubic(a, b, p) => builder.cubic_to(
+                a.x as f32, a.y as f32, b.x as f32, b.y as f32, p.x as f32, p.y as f32,
+            ),
+            Seg::Close => builder.close(),
+        }
+    }
+    builder.finish()
+}
+
+fn polygon_path(points: &[Pt]) -> Option<Path> {
+    rings_path(std::slice::from_ref(&points.to_vec()))
 }
 
 fn top_of(line: &[Pt]) -> f64 {

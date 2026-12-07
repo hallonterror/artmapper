@@ -79,7 +79,14 @@ impl LayerStyle {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Style {
     pub background: Rgb,
+    /// Colour of the caption text and border lines.
+    #[serde(default = "default_ink")]
+    pub ink: Rgb,
     pub layers: BTreeMap<Layer, LayerStyle>,
+}
+
+fn default_ink() -> Rgb {
+    Rgb::gray(20)
 }
 
 /// Layers from bottom to top. Heavier roads are drawn over lighter ones.
@@ -177,6 +184,7 @@ impl Style {
         ]);
         Self {
             background: paper,
+            ink,
             layers,
         }
     }

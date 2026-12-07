@@ -1,6 +1,8 @@
 use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
 use crate::data_ui::MapDataPanel;
 use crate::export_ui::ExportPanel;
+use crate::finish::Finish;
+use crate::finish_ui;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::overpass::tiles_covering;
@@ -51,6 +53,10 @@ pub struct ArtMapperApp {
     project_message: Option<String>,
     data_panel: MapDataPanel,
     export_panel: ExportPanel,
+    finish: Finish,
+    frame_overlay: overlay::FrameOverlay,
+    /// The last title filled in from a search, so a new search may replace it.
+    suggested_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +69,7 @@ enum Mode {
 
 impl ArtMapperApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::text::preload();
         let mut map_memory = MapMemory::default();
         map_memory.center_at(start_position());
         let _ = map_memory.set_zoom(START_ZOOM);
@@ -86,6 +93,9 @@ impl ArtMapperApp {
             project_message: None,
             data_panel: MapDataPanel::new(cache_dir(), USER_AGENT),
             export_panel: ExportPanel::default(),
+            finish: Finish::default(),
+            frame_overlay: overlay::FrameOverlay::default(),
+            suggested_title: None,
         }
     }
 
@@ -109,6 +119,16 @@ impl ArtMapperApp {
         }
     }
 
+    /// Names the poster after a place found by search, unless the user has
+    /// typed a title of their own.
+    fn suggest_title(&mut self, place: &str) {
+        let title = &mut self.finish.caption.title;
+        if title.is_empty() || self.suggested_title.as_ref() == Some(title) {
+            *title = finish_ui::title_from_place(place);
+            self.suggested_title = Some(title.clone());
+        }
+    }
+
     fn receive_results(&mut self) {
         while let Some(result) = self.geocoder.poll() {
             match result {
@@ -117,8 +137,9 @@ impl ArtMapperApp {
                     self.message = Some("No places found.".to_owned());
                 }
                 Ok(places) => {
-                    let first = &places[0];
+                    let first = places[0].clone();
                     self.go_to(first.lat, first.lon, first.zoom);
+                    self.suggest_title(&first.name);
                     self.results = places;
                     self.message = None;
                 }
@@ -189,8 +210,9 @@ impl ArtMapperApp {
             let zoom = self.map_memory.zoom() + (canvas.meters_per_mm / meters_per_mm).log2();
             let _ = self.map_memory.set_zoom(zoom);
         }
-        let ground_w = canvas.width_mm * canvas.meters_per_mm;
-        let ground_h = canvas.map_height_mm() * canvas.meters_per_mm;
+        let map = canvas.map_rect_mm();
+        let ground_w = (map.max.x - map.min.x) * canvas.meters_per_mm;
+        let ground_h = (map.max.y - map.min.y) * canvas.meters_per_mm;
         ui.label(format!(
             "1 cm = {} m  ·  1:{}",
             format_number(canvas.meters_per_mm * 10.0),
@@ -240,6 +262,7 @@ impl ArtMapperApp {
                 self.pending_scale = Some(project.canvas.meters_per_mm);
                 self.canvas = project.canvas;
                 self.style = project.style;
+                self.finish = project.finish;
                 self.mode = Mode::Place;
                 self.project_message = file_name(&path).map(|n| format!("Opened {n}"));
                 self.project_path = Some(path);
@@ -261,7 +284,7 @@ impl ArtMapperApp {
         else {
             return;
         };
-        let project = Project::new(self.canvas.clone(), self.style.clone());
+        let project = Project::new(self.canvas.clone(), self.style.clone(), self.finish.clone());
         self.project_message = Some(match project.save(&path) {
             Ok(()) => file_name(&path).map_or_else(String::new, |n| format!("Saved {n}")),
             Err(err) => err,
@@ -357,6 +380,7 @@ impl ArtMapperApp {
         }
         if let Some(place) = chosen.map(|i| self.results[i].clone()) {
             self.go_to(place.lat, place.lon, place.zoom);
+            self.suggest_title(&place.name);
         }
     }
 }
@@ -406,6 +430,18 @@ impl eframe::App for ArtMapperApp {
                     ui.separator();
                     self.mode_ui(ui, status.as_ref());
                     ui.separator();
+                    egui::CollapsingHeader::new("Caption and border")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            finish_ui::caption_ui(ui, &mut self.finish, &self.canvas);
+                            ui.add_space(6.0);
+                            finish_ui::border_ui(ui, &mut self.canvas);
+                            ui.add_space(6.0);
+                            finish_ui::fade_ui(ui, &mut self.finish.fade);
+                            ui.add_space(6.0);
+                            finish_ui::attribution_ui(ui, &mut self.finish);
+                        });
+                    ui.separator();
                     egui::CollapsingHeader::new("Export")
                         .default_open(true)
                         .show(ui, |ui| {
@@ -413,7 +449,8 @@ impl eframe::App for ArtMapperApp {
                                 Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
                                 _ => None,
                             };
-                            self.export_panel.ui(ui, &self.canvas, &self.style, data);
+                            self.export_panel
+                                .ui(ui, &self.canvas, &self.style, &self.finish, data);
                         });
                     ui.separator();
                     egui::CollapsingHeader::new("Map data")
@@ -457,13 +494,9 @@ impl ArtMapperApp {
                 zoom_change = Some((self.canvas.meters_per_mm / target).log2());
                 ui.ctx().request_repaint();
             }
-            overlay::paint_frame(
-                ui,
-                response.rect,
-                frame,
-                self.canvas.caption,
-                &canvas_label(&self.canvas),
-            );
+            self.frame_overlay
+                .paint(ui, frame, &self.canvas, &self.style, &self.finish);
+            overlay::paint_frame(ui, response.rect, frame, &canvas_label(&self.canvas));
             draw_attribution(ui, response.rect);
             response.context_menu(|ui| layer_toggle_menu(ui, &mut self.style));
         });
@@ -494,6 +527,7 @@ impl ArtMapperApp {
             let key = PreviewKey {
                 canvas: self.canvas.clone(),
                 style: self.style.clone(),
+                finish: self.finish.clone(),
                 px_per_mm: frame.width() * pixels_per_point / self.canvas.width_mm as f32,
                 data: Arc::as_ptr(&data) as usize,
             };
@@ -505,13 +539,7 @@ impl ArtMapperApp {
                 .image(texture.id(), frame, uv, egui::Color32::WHITE);
         }
 
-        overlay::paint_frame(
-            ui,
-            rect,
-            frame,
-            self.canvas.caption,
-            &canvas_label(&self.canvas),
-        );
+        overlay::paint_frame(ui, rect, frame, &canvas_label(&self.canvas));
         draw_attribution(ui, rect);
         ui.interact(
             rect,

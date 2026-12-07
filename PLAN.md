@@ -22,7 +22,13 @@ OpenStreetMap data. The first target is the Twin Cities (Minneapolis–St. Paul,
 - **Every feature type can be toggled** (roads, water, buildings, …), from the
   layer panel and from a right-click menu on the preview.
 - **Fade is optional.** It is off by default.
-- **Caption** is below the map by default, or above.
+- **Caption** is below the map by default, or above, or on the map.
+- **Caption text is drawn as outlines** from any installed font (Futura first, as on
+  the reference poster; bundled Ubuntu Light as the fallback), so SVG, PDF and PNG
+  look identical and need no font embedding.
+- **The fade is a real gradient** in every format: tiny-skia gradients, SVG
+  `linearGradient`, and a PDF soft mask. All-edges fades use mitred pieces so each
+  point fades by its nearest edge without seams.
 
 ## Reference poster (Stockholm)
 

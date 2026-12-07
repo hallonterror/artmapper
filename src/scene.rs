@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::canvas::PosterCanvas;
+use crate::finish::Decor;
 use crate::geom::{self, Bounds, Pt};
 use crate::osm::{Geometry, Layer, MapData};
 
@@ -28,6 +29,8 @@ pub struct Scene {
     pub height_mm: f64,
     pub map_rect: Bounds,
     pub layers: BTreeMap<Layer, LayerShapes>,
+    /// Border, caption and fade, drawn over the map.
+    pub decor: Vec<Decor>,
 }
 
 impl Scene {
@@ -79,7 +82,25 @@ impl Scene {
             height_mm: canvas.height_mm,
             map_rect,
             layers,
+            decor: Vec::new(),
         }
+    }
+
+    /// A poster with no map features, for the frame overlay.
+    pub fn empty(canvas: &PosterCanvas) -> Self {
+        Self {
+            width_mm: canvas.width_mm,
+            height_mm: canvas.height_mm,
+            map_rect: canvas.map_rect_mm(),
+            layers: BTreeMap::new(),
+            decor: Vec::new(),
+        }
+    }
+
+    /// Adds the border, caption and fade.
+    pub fn finished(mut self, decor: Vec<Decor>) -> Self {
+        self.decor = decor;
+        self
     }
 
     #[cfg(test)]

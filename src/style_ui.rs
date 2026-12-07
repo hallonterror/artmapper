@@ -44,6 +44,8 @@ pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     ui.horizontal(|ui| {
         color_button(ui, &mut style.background);
         ui.label("Paper");
+        color_button(ui, &mut style.ink);
+        ui.label("Text and border");
     });
 
     for (heading, layers) in GROUPS {

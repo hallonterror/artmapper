@@ -27,7 +27,7 @@ impl Bounds {
         }
     }
 
-    fn of_points(points: &[Pt]) -> Option<Self> {
+    pub fn of_points(points: &[Pt]) -> Option<Self> {
         let first = *points.first()?;
         Some(points.iter().fold(
             Self {
