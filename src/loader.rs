@@ -37,6 +37,7 @@ pub struct TileStore {
     merged: Option<(Vec<TileKey>, Arc<MapData>)>,
 }
 
+#[derive(Clone)]
 pub enum TileStatus {
     Loading { done: usize, total: usize },
     Ready(Arc<MapData>),

@@ -34,7 +34,12 @@ pub struct ArtMapperApp {
     mode: Mode,
     style: Style,
     tile_store: TileStore,
+    /// Map-data status from the latest preview frame, shown in the side panel.
+    tile_status: Option<TileStatus>,
     preview: PreviewRenderer,
+    /// Screen pixels per ground metre of the map view, kept while previewing
+    /// so paper changes there behave like on the map (same area, new scale).
+    view_pixels_per_meter: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +67,9 @@ impl ArtMapperApp {
             mode: Mode::Place,
             style: Style::classic(),
             tile_store: TileStore::new(cache_dir(), USER_AGENT),
+            tile_status: None,
             preview: PreviewRenderer::default(),
+            view_pixels_per_meter: None,
         }
     }
 
@@ -297,11 +304,10 @@ impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_results();
 
-        let status = (self.mode == Mode::Preview).then(|| {
-            let b = self.canvas.bounds();
-            let tiles = tiles_covering(b.south, b.west, b.north, b.east);
-            self.tile_store.request(tiles, ui.ctx())
-        });
+        if self.mode == Mode::Place {
+            self.tile_status = None;
+        }
+        let status = self.tile_status.clone();
 
         egui::Panel::left("controls")
             .resizable(true)
@@ -320,7 +326,7 @@ impl eframe::App for ArtMapperApp {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| match self.mode {
                 Mode::Place => self.place_view(ui),
-                Mode::Preview => self.preview_view(ui, status),
+                Mode::Preview => self.preview_view(ui),
             });
     }
 }
@@ -335,7 +341,8 @@ impl ArtMapperApp {
         .show(ui, |ui, response, projector, _memory| {
             let frame =
                 overlay::frame_layout(response.rect, self.canvas.width_mm, self.canvas.height_mm);
-            sync_canvas_with_view(&mut self.canvas, projector, frame);
+            self.view_pixels_per_meter =
+                Some(sync_canvas_with_view(&mut self.canvas, projector, frame));
             overlay::paint_frame(
                 ui,
                 response.rect,
@@ -347,14 +354,24 @@ impl ArtMapperApp {
         });
     }
 
-    fn preview_view(&mut self, ui: &mut egui::Ui, status: Option<TileStatus>) {
+    fn preview_view(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
         ui.painter()
             .rect_filled(rect, 0.0, egui::Color32::from_gray(60));
         let frame = overlay::frame_layout(rect, self.canvas.width_mm, self.canvas.height_mm);
         ui.painter().rect_filled(frame, 0.0, egui::Color32::WHITE);
 
-        if let Some(TileStatus::Ready(data)) = status {
+        // Same rule as on the map: the frame covers the same ground, so a
+        // paper change alters the scale, not the area.
+        if let Some(pixels_per_meter) = self.view_pixels_per_meter {
+            self.canvas.meters_per_mm = scale_for_frame(frame, pixels_per_meter, &self.canvas);
+        }
+        let b = self.canvas.bounds();
+        let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+        let status = self.tile_store.request(tiles, ui.ctx());
+        self.tile_status = Some(status.clone());
+
+        if let TileStatus::Ready(data) = status {
             let pixels_per_point = ui.ctx().pixels_per_point();
             let key = PreviewKey {
                 canvas: self.canvas.clone(),
@@ -381,13 +398,25 @@ impl ArtMapperApp {
     }
 }
 
-/// The frame is fixed on screen, so the poster's center and scale come from the map view.
-fn sync_canvas_with_view(canvas: &mut PosterCanvas, projector: &Projector, frame: egui::Rect) {
+/// The frame is fixed on screen, so the poster's center and scale come from
+/// the map view. Returns the view's pixels per ground metre.
+fn sync_canvas_with_view(
+    canvas: &mut PosterCanvas,
+    projector: &Projector,
+    frame: egui::Rect,
+) -> f64 {
     let center = projector.unproject(frame.center().to_vec2());
     let pixels_per_meter = f64::from(projector.scale_pixel_per_meter(center));
     canvas.center_lat = center.y();
     canvas.center_lon = center.x();
-    canvas.meters_per_mm = f64::from(frame.width()) / pixels_per_meter / canvas.width_mm;
+    canvas.meters_per_mm = scale_for_frame(frame, pixels_per_meter, canvas);
+    pixels_per_meter
+}
+
+/// Ground metres per paper millimetre when the frame shows the map at
+/// `pixels_per_meter`.
+fn scale_for_frame(frame: egui::Rect, pixels_per_meter: f64, canvas: &PosterCanvas) -> f64 {
+    f64::from(frame.width()) / pixels_per_meter / canvas.width_mm
 }
 
 fn cm_drag_value(value: &mut f64) -> egui::DragValue<'_> {
