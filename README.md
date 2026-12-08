@@ -1,7 +1,7 @@
 # ArtMapper
 
 A desktop app for designing minimalist map posters from OpenStreetMap data.
-See [PLAN.md](PLAN.md) for the design and milestones, and [WEB_PLAN.md](WEB_PLAN.md) for ideas on a hosted web version.
+See [docs/plan.md](docs/plan.md) for the design and milestones, and [docs/web-plan.md](docs/web-plan.md) for ideas on a hosted web version.
 
 ## Running
 
