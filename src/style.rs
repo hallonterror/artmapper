@@ -110,19 +110,59 @@ pub const DRAW_ORDER: [Layer; 12] = [
 pub enum Preset {
     Classic,
     Night,
+    BlueWater,
+    Nordic,
+    Vintage,
+    Blueprint,
+    GoldOnGreen,
+    FigureGround,
     Ink,
     Blocks,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 4] = [Preset::Classic, Preset::Night, Preset::Ink, Preset::Blocks];
+    pub const ALL: [Preset; 10] = [
+        Preset::Classic,
+        Preset::Night,
+        Preset::BlueWater,
+        Preset::Nordic,
+        Preset::Vintage,
+        Preset::Blueprint,
+        Preset::GoldOnGreen,
+        Preset::FigureGround,
+        Preset::Ink,
+        Preset::Blocks,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Preset::Classic => "Classic",
             Preset::Night => "White on black",
+            Preset::BlueWater => "Classic, blue water",
+            Preset::Nordic => "Nordic",
+            Preset::Vintage => "Vintage",
+            Preset::Blueprint => "Blueprint",
+            Preset::GoldOnGreen => "Gold on green",
+            Preset::FigureGround => "Figure-ground",
             Preset::Ink => "Ink on cream",
             Preset::Blocks => "Built-up blocks",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Preset::Classic => "Black lines on white, like the Stockholm poster",
+            Preset::Night => "Light lines on near-black",
+            Preset::BlueWater => "Classic, with lakes and rivers in one deep blue",
+            Preset::Nordic => "Muted: soft grey streets, dusty blue water, sage parks",
+            Preset::Vintage => "Brown ink on cream, like an old printed city plan",
+            Preset::Blueprint => "Pale lines on deep blue, like an architect's drawing",
+            Preset::GoldOnGreen => "Two colours: gold lines on dark green",
+            Preset::FigureGround => {
+                "Built-up land solid, streets as white gaps, after Nolli's map of Rome"
+            }
+            Preset::Ink => "Dark blue ink on cream",
+            Preset::Blocks => "Grey built-up blocks and water under thin streets",
         }
     }
 
@@ -130,6 +170,18 @@ impl Preset {
         match self {
             Preset::Classic => Style::lines(Rgb::WHITE, Rgb::gray(20)),
             Preset::Night => Style::lines(Rgb(18, 20, 24), Rgb::gray(235)),
+            Preset::BlueWater => Style::lines(Rgb::WHITE, Rgb::gray(20))
+                .with(Layer::WaterArea, |s| {
+                    s.fill = Some(Rgb(38, 84, 150));
+                    s.stroke = None;
+                })
+                .with(Layer::Waterway, |s| s.stroke = Some(Rgb(38, 84, 150))),
+            Preset::Nordic => Style::nordic(),
+            Preset::Vintage => Style::vintage(),
+            Preset::Blueprint => Style::lines(Rgb(24, 54, 98), Rgb(228, 238, 250))
+                .with(Layer::WaterArea, |s| s.fill = Some(Rgb(18, 42, 80))),
+            Preset::GoldOnGreen => Style::lines(Rgb(22, 46, 38), Rgb(216, 182, 110)),
+            Preset::FigureGround => Style::figure_ground(),
             Preset::Ink => Style::lines(Rgb(244, 239, 228), Rgb(30, 40, 58)),
             Preset::Blocks => Style::blocks(),
         }
@@ -189,6 +241,80 @@ impl Style {
         }
     }
 
+    /// Changes one layer's style.
+    fn with(mut self, layer: Layer, change: impl FnOnce(&mut LayerStyle)) -> Self {
+        if let Some(style) = self.layers.get_mut(&layer) {
+            change(style);
+        }
+        self
+    }
+
+    /// Muted Scandinavian colours: soft charcoal streets on warm white, dusty
+    /// blue water and sage-green parks.
+    fn nordic() -> Self {
+        let water = Rgb(196, 212, 222);
+        let mut style = Self::lines(Rgb(247, 245, 240), Rgb(78, 82, 86))
+            .with(Layer::WaterArea, |s| {
+                s.fill = Some(water);
+                s.stroke = None;
+            })
+            .with(Layer::Waterway, |s| s.stroke = Some(Rgb(168, 190, 204)))
+            .with(Layer::Park, |s| {
+                s.visible = true;
+                s.fill = Some(Rgb(218, 226, 210));
+            });
+        style.ink = Rgb(62, 66, 70);
+        style
+    }
+
+    /// Brown ink on cream with faded teal water, like an old printed plan.
+    fn vintage() -> Self {
+        Self::lines(Rgb(241, 231, 210), Rgb(88, 60, 40))
+            .with(Layer::WaterArea, |s| {
+                s.fill = Some(Rgb(184, 204, 196));
+                s.stroke = Some(Rgb(140, 160, 150));
+            })
+            .with(Layer::Waterway, |s| s.stroke = Some(Rgb(140, 160, 150)))
+            .with(Layer::Park, |s| {
+                s.visible = true;
+                s.fill = Some(Rgb(226, 219, 190));
+            })
+    }
+
+    /// Figure-ground, after Nolli's 1748 map of Rome: built-up land solid,
+    /// streets cut through it in the paper colour, water in light grey.
+    fn figure_ground() -> Self {
+        let paper = Rgb::WHITE;
+        let solid = Rgb::gray(28);
+        let mut style = Self::lines(paper, solid)
+            .with(Layer::BuiltUp, |s| {
+                s.visible = true;
+                s.fill = Some(solid);
+            })
+            .with(Layer::WaterArea, |s| {
+                s.fill = Some(Rgb::gray(205));
+                s.stroke = None;
+            })
+            .with(Layer::Waterway, |s| s.stroke = Some(Rgb::gray(205)))
+            .with(Layer::Railway, |s| s.visible = false)
+            .with(Layer::Road(RoadClass::Path), |s| s.visible = false);
+        // Streets are gaps in the built-up land, a little wider than lines.
+        for layer in style.layers.values_mut() {
+            if layer.visible && layer.fill.is_none() && layer.stroke == Some(solid) {
+                layer.stroke = Some(paper);
+                layer.width_mm *= 1.4;
+            }
+        }
+        style
+            .layers
+            .entry(Layer::Road(RoadClass::Service))
+            .and_modify(|s| {
+                s.stroke = Some(paper);
+                s.width_mm = 0.14;
+            });
+        style
+    }
+
     /// Grey built-up blocks and filled water under thin black streets, for a
     /// calmer look where the city reads as shapes instead of a line mesh.
     fn blocks() -> Self {
@@ -240,6 +366,33 @@ mod tests {
             assert!(style.layers.contains_key(&layer), "{layer:?}");
         }
         assert_eq!(style.layers.len(), DRAW_ORDER.len());
+    }
+
+    /// The panel recognises the current preset by comparing styles, so no
+    /// two presets may be the same, and each styles every layer.
+    #[test]
+    fn presets_are_complete_and_distinct() {
+        for (i, a) in Preset::ALL.into_iter().enumerate() {
+            let style = a.style();
+            assert_eq!(style.layers.len(), DRAW_ORDER.len(), "{}", a.name());
+            for b in &Preset::ALL[i + 1..] {
+                assert_ne!(style, b.style(), "{} = {}", a.name(), b.name());
+            }
+        }
+    }
+
+    #[test]
+    fn figure_ground_cuts_streets_out_of_solid_land() {
+        let style = Preset::FigureGround.style();
+        let built = &style.layers[&Layer::BuiltUp];
+        assert!(built.visible && built.fill == Some(Rgb::gray(28)));
+        for class in [
+            RoadClass::Motorway,
+            RoadClass::Residential,
+            RoadClass::Service,
+        ] {
+            assert_eq!(style.layers[&Layer::Road(class)].stroke, Some(Rgb::WHITE));
+        }
     }
 
     #[test]

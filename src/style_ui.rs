@@ -25,37 +25,80 @@ const GROUPS: [(&str, &[Layer]); 4] = [
     ("Other", &[Layer::Railway]),
 ];
 
-/// Shows the style controls. Changes are made directly on `style`.
+/// Shows the style controls. Changes are made directly on `style`. The
+/// preset list is always shown; colours and per-layer settings are folded
+/// away until wanted.
 pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     let current = Preset::ALL.into_iter().find(|p| p.style() == *style);
     egui::ComboBox::from_label("Preset")
         .selected_text(current.map_or("Custom", Preset::name))
+        .height(400.0)
         .show_ui(ui, |ui| {
             for preset in Preset::ALL {
-                if ui
-                    .selectable_label(current == Some(preset), preset.name())
-                    .clicked()
-                {
-                    *style = preset.style();
+                ui.horizontal(|ui| {
+                    swatch(ui, preset);
+                    if ui
+                        .selectable_label(current == Some(preset), preset.name())
+                        .on_hover_text(preset.description())
+                        .clicked()
+                    {
+                        *style = preset.style();
+                    }
+                });
+            }
+        });
+    if let Some(preset) = current {
+        ui.weak(preset.description());
+    } else {
+        ui.weak("Changed from a preset. Pick one to start over.");
+    }
+
+    egui::CollapsingHeader::new("Colours and layers")
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                color_button(ui, &mut style.background);
+                ui.label("Paper");
+                color_button(ui, &mut style.ink);
+                ui.label("Text and border");
+            });
+            for (heading, layers) in GROUPS {
+                ui.add_space(4.0);
+                ui.strong(heading);
+                for &layer in layers {
+                    if let Some(layer_style) = style.layers.get_mut(&layer) {
+                        layer_row(ui, layer, layer_style);
+                    }
                 }
             }
         });
+}
 
-    ui.horizontal(|ui| {
-        color_button(ui, &mut style.background);
-        ui.label("Paper");
-        color_button(ui, &mut style.ink);
-        ui.label("Text and border");
-    });
-
-    for (heading, layers) in GROUPS {
-        ui.add_space(4.0);
-        ui.strong(heading);
-        for &layer in layers {
-            if let Some(layer_style) = style.layers.get_mut(&layer) {
-                layer_row(ui, layer, layer_style);
-            }
-        }
+/// Three small squares: the preset's paper, its ink and its main fill.
+fn swatch(ui: &mut egui::Ui, preset: Preset) {
+    let style = preset.style();
+    let accent = [Layer::WaterArea, Layer::Park, Layer::BuiltUp]
+        .into_iter()
+        .filter_map(|l| {
+            style
+                .layers
+                .get(&l)
+                .filter(|s| s.visible)
+                .and_then(|s| s.fill)
+        })
+        .find(|c| *c != style.background)
+        .unwrap_or(style.ink);
+    let size = egui::vec2(11.0, 11.0);
+    for c in [style.background, style.ink, accent] {
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, 2.0, egui::Color32::from_rgb(c.0, c.1, c.2));
+        ui.painter().rect_stroke(
+            rect,
+            2.0,
+            ui.visuals().widgets.noninteractive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
     }
 }
 

@@ -27,6 +27,24 @@ import any `.osm.pbf` file you downloaded yourself.
 
 Everything is cached in `~/Library/Caches/ArtMapper` on macOS.
 
+## Styles
+
+Under **Style**, pick a preset; hovering one shows what it is:
+
+- **Classic**: black lines on white, like the Stockholm reference poster.
+- **White on black**.
+- **Classic, blue water**: Classic with lakes and rivers in one deep blue.
+- **Nordic**: muted; soft grey streets, dusty blue water, sage-green parks.
+- **Vintage**: brown ink on cream, like an old printed city plan.
+- **Blueprint**: pale lines on deep blue.
+- **Gold on green**: two colours only.
+- **Figure-ground**: built-up land solid black with the streets as white gaps, after
+  Nolli's 1748 map of Rome. Areas without land use in OpenStreetMap stay white.
+- **Ink on cream** and **Built-up blocks**.
+
+Paper, text and per-layer colours and line widths are under **Colours and layers**,
+folded away until wanted. Right-click the map or preview to show or hide layers.
+
 ## Export
 
 Preview the poster, then use **Export** in the side panel:

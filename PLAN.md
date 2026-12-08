@@ -124,7 +124,9 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
   - PNG export rendered in bands of rows and streamed to the file, with the DPI
     recorded in the PNG
 - Per layer: visible on/off, fill colour, stroke colour, line width (per road class).
-- Style presets saved as JSON: "Black on white", "White on black", "Ink".
+- Style presets: Classic, White on black, Classic with blue water, Nordic, Vintage,
+  Blueprint, Gold on green, Figure-ground, Ink on cream, Built-up blocks. Styles are
+  saved in the project file.
 - Optional fade: a background-colour gradient from transparent to opaque at the
   edges, with adjustable width and curve.
 - Borders: none, thin line, double line, thick + thin inset, wide margin.
