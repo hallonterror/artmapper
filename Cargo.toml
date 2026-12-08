@@ -21,3 +21,4 @@ tiny-skia = "0.12.0"
 ttf-parser = "0.25.1"
 ureq = { version = "3.6.0", features = ["json"] }
 walkers = "0.68.0"
+zstd = "0.13"
