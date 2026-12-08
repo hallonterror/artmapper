@@ -49,8 +49,22 @@ then **Run anyway**. The zip next to it holds the bare `ArtMapper.exe` for those
 who would rather not install anything.
 
 Both are built on GitHub (`.github/workflows/installers.yml`), together with
-the Mac disk image: pushing a tag such as `v0.1.0` builds them and attaches them
+the Mac disk image: pushing a tag such as `0.1.0` builds them and attaches them
 to a release, and **Run workflow** on the Actions tab builds them without one.
+
+To publish a version, set it in `Cargo.toml`, commit, then tag that commit
+with exactly the same version (`0.1.0`, no `v` in front) and push the tag:
+
+```bash
+git tag 0.1.0 && git push origin 0.1.0
+```
+
+If the tag isn't exactly the version in `Cargo.toml`, the workflow stops before
+building anything. Fix the version, then move the tag to the new commit:
+
+```bash
+git tag -f 0.1.0 && git push -f origin 0.1.0
+```
 
 The app icon is drawn in `packaging/icon.svg`; after changing it,
 `cargo test -- --ignored app_icon` makes the Mac and Windows icons from it.
