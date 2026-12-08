@@ -247,12 +247,16 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 name = "artmapper"
 version = "0.1.0"
 dependencies = [
+ "block2 0.5.1",
  "directories",
  "eframe",
  "egui_kittest",
  "epaint_default_fonts",
  "flate2",
  "fontdb",
+ "objc2 0.5.3",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "osmpbf",
  "pdf-writer",
  "png",

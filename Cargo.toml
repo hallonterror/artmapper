@@ -25,3 +25,10 @@ zstd = "0.13"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu", "eframe"] }
+
+# Receiving "open this document" from Finder. Same versions as winit uses.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.5.1"
+objc2 = "0.5.2"
+objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSResponder"] }
+objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSNotification", "NSOperation", "NSString", "NSURL", "NSThread", "block2"] }

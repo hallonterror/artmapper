@@ -17,6 +17,17 @@ Then:
 cargo run --release
 ```
 
+## Installing on macOS
+
+```bash
+scripts/bundle-macos.sh --install
+```
+
+builds `dist/ArtMapper.app` (release build, icon, `.artmap` file type), signs it
+for this Mac and copies it to `/Applications`. After that, double-clicking an
+`.artmap` file opens it in ArtMapper. Without `--install` it only builds the app.
+Project files can also be dropped on the window, or given on the command line.
+
 ## Projects
 
 **Open…** and **Save** in the top-right corner keep a poster as a `.artmap`

@@ -8,7 +8,12 @@ mod finish;
 mod finish_ui;
 mod geocode;
 mod geom;
+#[cfg(test)]
+mod icon;
 mod loader;
+#[cfg(target_os = "macos")]
+mod macos;
+mod open_requests;
 mod osm;
 mod overlay;
 mod project;
@@ -20,6 +25,12 @@ mod text;
 mod ui_kit;
 
 fn main() -> eframe::Result {
+    // `artmapper poster.artmap`, and how Windows and Linux pass a
+    // double-clicked file.
+    open_requests::push(std::env::args_os().skip(1).map(Into::into));
+    #[cfg(target_os = "macos")]
+    macos::install();
+
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("ArtMapper")

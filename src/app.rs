@@ -79,10 +79,13 @@ pub struct ArtMapperApp {
 }
 
 /// What to do once unsaved changes are dealt with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Pending {
     Close,
+    /// Pick a project to open.
     Open,
+    /// Open this project (from Finder, a drop or the command line).
+    OpenFile(PathBuf),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +100,7 @@ impl ArtMapperApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::text::preload();
         crate::ui_kit::apply(&cc.egui_ctx);
+        crate::open_requests::set_context(&cc.egui_ctx);
         let mut map_memory = MapMemory::default();
         map_memory.center_at(start_position());
         let _ = map_memory.set_zoom(START_ZOOM);
@@ -326,7 +330,7 @@ impl ArtMapperApp {
     /// Asks whether to save changes before closing or opening another
     /// project.
     fn confirm_ui(&mut self, ctx: &egui::Context) {
-        let Some(pending) = self.pending else {
+        let Some(pending) = self.pending.clone() else {
             return;
         };
         let name = self
@@ -346,7 +350,7 @@ impl ArtMapperApp {
                 ui,
                 match pending {
                     Pending::Close => "Your changes are lost if you close without saving.",
-                    Pending::Open => {
+                    Pending::Open | Pending::OpenFile(_) => {
                         "Your changes are lost if you open another project without saving."
                     }
                 },
@@ -398,6 +402,7 @@ impl ArtMapperApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Pending::Open => self.open_project(),
+                Pending::OpenFile(path) => self.open_path(path),
             }
         }
     }
@@ -418,6 +423,16 @@ impl ArtMapperApp {
         }
         if open {
             self.request_open();
+        }
+        // Projects from Finder, the command line or dropped on the window;
+        // the last one wins.
+        let mut files = crate::open_requests::take();
+        ctx.input(|i| files.extend(i.raw.dropped_files.iter().map(|f| f.path().to_owned())));
+        if let Some(path) = files
+            .into_iter()
+            .rfind(|p| p.extension().is_some_and(|e| e == project::EXTENSION))
+        {
+            self.request_open_file(path);
         }
 
         // The first frames settle the map view; what is shown then is the
@@ -449,12 +464,24 @@ impl ArtMapperApp {
     }
 
     fn open_project(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
+        if let Some(path) = rfd::FileDialog::new()
             .add_filter("ArtMapper project", &[project::EXTENSION])
             .pick_file()
-        else {
-            return;
-        };
+        {
+            self.open_path(path);
+        }
+    }
+
+    /// Opens `path` now, or after asking about unsaved changes.
+    fn request_open_file(&mut self, path: PathBuf) {
+        if self.has_changes() {
+            self.pending = Some(Pending::OpenFile(path));
+        } else {
+            self.open_path(path);
+        }
+    }
+
+    fn open_path(&mut self, path: PathBuf) {
         match Project::load(&path) {
             Ok(project) => {
                 self.map_memory.center_at(lat_lon(
