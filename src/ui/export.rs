@@ -13,7 +13,7 @@ use crate::finish::{Finish, decorations};
 use crate::osm::MapData;
 use crate::scene::Scene;
 use crate::style::Style;
-use crate::ui_kit;
+use crate::ui::kit;
 
 pub struct ExportPanel {
     format: Format,
@@ -59,14 +59,14 @@ impl ExportPanel {
         }
 
         let formats = Format::ALL.map(|f| (f, f.name()));
-        ui_kit::row(ui, "Format", |ui| {
-            ui_kit::segmented(ui, &mut self.format, &formats);
+        kit::row(ui, "Format", |ui| {
+            kit::segmented(ui, &mut self.format, &formats);
         });
         match self.format {
             Format::Png => {
-                ui_kit::row(ui, "Resolution", |ui| {
+                kit::row(ui, "Resolution", |ui| {
                     let (w, h) = image_size(canvas, self.dpi);
-                    ui_kit::combo(
+                    kit::combo(
                         "export-dpi",
                         ui,
                         format!("{} DPI  ·  {w} × {h} px", self.dpi),
@@ -77,26 +77,26 @@ impl ExportPanel {
                         }
                     });
                 });
-                ui_kit::note(
+                kit::note(
                     ui,
                     "300 DPI suits most prints; 150 is fine for large posters seen from afar.",
                 );
             }
-            Format::Svg => ui_kit::note(
+            Format::Svg => kit::note(
                 ui,
                 "Vectors at true size, one layer per feature type. Opens in Inkscape or Illustrator.",
             ),
-            Format::Pdf => ui_kit::note(ui, "Vectors at true size. What most print shops want."),
+            Format::Pdf => kit::note(ui, "Vectors at true size. What most print shops want."),
         }
 
         let busy = self.running.is_some();
         let has_data = data.is_some();
         ui.add_space(4.0);
         let label = if busy { "Exporting…" } else { "Export…" };
-        let button = ui_kit::primary_button(ui, has_data && !busy, label)
+        let button = kit::primary_button(ui, has_data && !busy, label)
             .on_disabled_hover_text("Preview the poster first so its map data is loaded");
         if busy {
-            ui_kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
+            kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
         }
         if button.clicked()
             && let Some(data) = data
@@ -115,7 +115,7 @@ impl ExportPanel {
             );
         }
         if !has_data && !busy {
-            ui_kit::hint(ui, "Preview the poster to load its map data, then export.");
+            kit::hint(ui, "Preview the poster to load its map data, then export.");
         }
         match &self.message {
             Some(Ok(text)) => {

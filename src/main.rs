@@ -1,11 +1,7 @@
 mod app;
-mod autofill;
 mod canvas;
-mod data_ui;
 mod export;
-mod export_ui;
 mod finish;
-mod finish_ui;
 mod geocode;
 mod geom;
 #[cfg(test)]
@@ -15,14 +11,12 @@ mod loader;
 mod macos;
 mod open_requests;
 mod osm;
-mod overlay;
 mod project;
 mod render;
 mod scene;
 mod style;
-mod style_ui;
 mod text;
-mod ui_kit;
+mod ui;
 
 fn main() -> eframe::Result {
     // `artmapper poster.artmap`, and how Windows and Linux pass a

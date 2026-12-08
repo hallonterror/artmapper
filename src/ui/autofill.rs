@@ -12,8 +12,8 @@ use eframe::egui;
 
 use crate::canvas::PosterCanvas;
 use crate::finish::Caption;
-use crate::finish_ui::coordinates;
 use crate::geocode::{Geocoder, Locality};
+use crate::ui::finish::coordinates;
 
 /// How long the map must stay still before the caption follows it.
 const SETTLE: Duration = Duration::from_millis(800);

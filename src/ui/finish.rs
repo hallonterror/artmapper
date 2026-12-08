@@ -5,11 +5,11 @@ use eframe::egui;
 use crate::canvas::{BorderStyle, CaptionPlacement, PosterCanvas};
 use crate::finish::{BackdropShape, Finish};
 use crate::text::fonts;
-use crate::ui_kit;
+use crate::ui::kit;
 
 pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Finish) {
-    ui_kit::row(ui, "Position", |ui| {
-        ui_kit::segmented(ui, &mut canvas.caption, &CaptionPlacement::ALL);
+    kit::row(ui, "Position", |ui| {
+        kit::segmented(ui, &mut canvas.caption, &CaptionPlacement::ALL);
     });
     let caption = &mut finish.caption;
     let auto = &mut caption.auto;
@@ -43,8 +43,8 @@ pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Fin
     } else {
         caption.font.clone()
     };
-    ui_kit::row(ui, "Font", |ui| {
-        ui_kit::combo("caption-font", ui, shown).show_ui(ui, |ui| {
+    kit::row(ui, "Font", |ui| {
+        kit::combo("caption-font", ui, shown).show_ui(ui, |ui| {
             ui.selectable_value(
                 &mut caption.font,
                 String::new(),
@@ -55,8 +55,8 @@ pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Fin
             }
         });
     });
-    ui_kit::row(ui, "Title size", |ui| {
-        ui_kit::slider(
+    kit::row(ui, "Title size", |ui| {
+        kit::slider(
             ui,
             egui::Slider::new(&mut caption.title_scale, 0.5..=1.5)
                 .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
@@ -69,16 +69,16 @@ pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
         .iter()
         .find(|(b, _)| *b == canvas.border)
         .map_or("", |(_, name)| name);
-    ui_kit::row(ui, "Border", |ui| {
-        ui_kit::combo("border", ui, shown).show_ui(ui, |ui| {
+    kit::row(ui, "Border", |ui| {
+        kit::combo("border", ui, shown).show_ui(ui, |ui| {
             for (style, name) in BorderStyle::ALL {
                 ui.selectable_value(&mut canvas.border, style, name);
             }
         });
     });
-    ui_kit::row(ui, "Margin", |ui| {
+    kit::row(ui, "Margin", |ui| {
         ui.add_sized(
-            [ui.available_width(), ui_kit::ROW_HEIGHT - 4.0],
+            [ui.available_width(), kit::ROW_HEIGHT - 4.0],
             egui::DragValue::new(&mut canvas.margin_mm)
                 .range(0.0..=100.0)
                 .speed(0.5)
@@ -96,41 +96,41 @@ pub fn fade_ui(ui: &mut egui::Ui, finish: &mut Finish) {
     let percent = |v: f64, _| format!("{:.0}%", v * 100.0);
     let curve_tip = "Higher keeps the map clear longer, then fades quickly";
     let edges = &mut finish.edges;
-    ui_kit::row(ui, "Edges", |ui| {
-        ui_kit::segmented(ui, &mut edges.on, &[(false, "Off"), (true, "On")]);
+    kit::row(ui, "Edges", |ui| {
+        kit::segmented(ui, &mut edges.on, &[(false, "Off"), (true, "On")]);
     });
     ui.add_enabled_ui(edges.on, |ui| {
-        ui_kit::row(ui, "Reach", |ui| {
-            ui_kit::slider(
+        kit::row(ui, "Reach", |ui| {
+            kit::slider(
                 ui,
                 egui::Slider::new(&mut edges.reach, 0.01..=0.3).custom_formatter(percent),
             )
             .on_hover_text("How far into the map the fade goes, as a share of its short side");
         });
-        ui_kit::row(ui, "Curve", |ui| {
-            ui_kit::slider(ui, egui::Slider::new(&mut edges.curve, 0.5..=4.0))
+        kit::row(ui, "Curve", |ui| {
+            kit::slider(ui, egui::Slider::new(&mut edges.curve, 0.5..=4.0))
                 .on_hover_text(curve_tip);
         });
     });
 
     ui.add_space(6.0);
     let backdrop = &mut finish.backdrop;
-    ui_kit::row(ui, "Behind text", |ui| {
-        ui_kit::segmented(ui, &mut backdrop.shape, &BackdropShape::ALL).on_hover_text(
+    kit::row(ui, "Behind text", |ui| {
+        kit::segmented(ui, &mut backdrop.shape, &BackdropShape::ALL).on_hover_text(
             "Band fades across the whole width. Glow fades around the text, \
              so the map stays visible to the sides.",
         );
     });
     ui.add_enabled_ui(backdrop.shape != BackdropShape::Off, |ui| {
-        ui_kit::row(ui, "Reach", |ui| {
-            ui_kit::slider(
+        kit::row(ui, "Reach", |ui| {
+            kit::slider(
                 ui,
                 egui::Slider::new(&mut backdrop.reach, 0.02..=0.5).custom_formatter(percent),
             )
             .on_hover_text("How far beyond the text the fade goes");
         });
-        ui_kit::row(ui, "Strength", |ui| {
-            ui_kit::slider(
+        kit::row(ui, "Strength", |ui| {
+            kit::slider(
                 ui,
                 egui::Slider::new(&mut backdrop.opacity, 0.3..=1.0).custom_formatter(percent),
             )
@@ -138,15 +138,15 @@ pub fn fade_ui(ui: &mut egui::Ui, finish: &mut Finish) {
                 "How much of the map it hides behind the text. Lower lets the map show through.",
             );
         });
-        ui_kit::row(ui, "Curve", |ui| {
-            ui_kit::slider(ui, egui::Slider::new(&mut backdrop.curve, 0.5..=4.0))
+        kit::row(ui, "Curve", |ui| {
+            kit::slider(ui, egui::Slider::new(&mut backdrop.curve, 0.5..=4.0))
                 .on_hover_text(curve_tip);
         });
     });
 }
 
 pub fn attribution_ui(ui: &mut egui::Ui, finish: &mut Finish) {
-    ui_kit::row(ui, "Credit", |ui| {
+    kit::row(ui, "Credit", |ui| {
         ui.checkbox(&mut finish.attribution, "© OpenStreetMap")
             .on_hover_text(
                 "Prints \"© OpenStreetMap contributors\" in a corner. The data licence \
@@ -171,7 +171,7 @@ fn text_row(
 ) {
     // Toggle first, from the right, so the text box takes exactly what is
     // left. Asking for more than the panel has makes the panel grow.
-    ui_kit::row(ui, name, |ui| {
+    kit::row(ui, name, |ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.toggle_value(auto, "Auto").on_hover_text(auto_tip);
             let edit = ui.add(

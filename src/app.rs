@@ -1,17 +1,16 @@
-use crate::autofill::AutoFill;
 use crate::canvas::{PAPER_PRESETS, PosterCanvas};
-use crate::data_ui::{MapDataPanel, Needs};
-use crate::export_ui::ExportPanel;
 use crate::finish::Finish;
-use crate::finish_ui;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
 use crate::osm::tile::tiles_covering;
-use crate::overlay;
 use crate::project::{self, Project};
 use crate::style::Style;
-use crate::style_ui::{layer_toggle_menu, style_ui};
-use crate::ui_kit;
+use crate::ui::autofill::AutoFill;
+use crate::ui::data::{MapDataPanel, Needs};
+use crate::ui::export::ExportPanel;
+use crate::ui::finish::{attribution_ui, border_ui, caption_ui, fade_ui, title_from_place};
+use crate::ui::style::{layer_toggle_menu, style_ui};
+use crate::ui::{kit, overlay};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -99,7 +98,7 @@ enum Mode {
 impl ArtMapperApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::text::preload();
-        crate::ui_kit::apply(&cc.egui_ctx);
+        crate::ui::kit::apply(&cc.egui_ctx);
         crate::open_requests::set_context(&cc.egui_ctx);
         let mut map_memory = MapMemory::default();
         map_memory.center_at(start_position());
@@ -159,7 +158,7 @@ impl ArtMapperApp {
     /// typed a title of their own.
     fn suggest_title(&mut self, place: &Place) {
         self.autofill.place_chosen(
-            finish_ui::title_from_place(&place.name),
+            title_from_place(&place.name),
             place.lat,
             place.lon,
             &mut self.finish.caption,
@@ -190,8 +189,8 @@ impl ArtMapperApp {
 
         let preset = canvas.preset_index();
         let selected = preset.map_or("Custom", |i| PAPER_PRESETS[i].0);
-        ui_kit::row(ui, "Paper", |ui| {
-            ui_kit::combo("paper", ui, selected).show_ui(ui, |ui| {
+        kit::row(ui, "Paper", |ui| {
+            kit::combo("paper", ui, selected).show_ui(ui, |ui| {
                 for (index, &(name, short, long)) in PAPER_PRESETS.iter().enumerate() {
                     if ui.selectable_label(preset == Some(index), name).clicked() {
                         canvas.set_paper(short, long);
@@ -200,12 +199,12 @@ impl ArtMapperApp {
             });
         });
 
-        ui_kit::row(ui, "Size", |ui| {
+        kit::row(ui, "Size", |ui| {
             let mut width_cm = canvas.width_mm / 10.0;
             let mut height_cm = canvas.height_mm / 10.0;
             let field = egui::vec2(
                 (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - 10.0) / 2.0,
-                ui_kit::ROW_HEIGHT - 4.0,
+                kit::ROW_HEIGHT - 4.0,
             );
             let mut changed = ui.add_sized(field, cm_drag_value(&mut width_cm)).changed();
             ui.label("×");
@@ -216,9 +215,9 @@ impl ArtMapperApp {
             }
         });
 
-        ui_kit::row(ui, "Orientation", |ui| {
+        kit::row(ui, "Orientation", |ui| {
             let mut landscape = canvas.is_landscape();
-            if ui_kit::segmented(
+            if kit::segmented(
                 ui,
                 &mut landscape,
                 &[(false, "Portrait"), (true, "Landscape")],
@@ -231,7 +230,7 @@ impl ArtMapperApp {
 
         let mut meters_per_mm = canvas.meters_per_mm;
         let placing = self.mode == Mode::Place;
-        let changed = ui_kit::row(ui, "Scale", |ui| {
+        let changed = kit::row(ui, "Scale", |ui| {
             ui.spacing_mut().slider_width = ui.available_width();
             ui.add_enabled(
                 placing,
@@ -251,7 +250,7 @@ impl ArtMapperApp {
         let map = canvas.map_rect_mm();
         let ground_w = (map.max.x - map.min.x) * canvas.meters_per_mm;
         let ground_h = (map.max.y - map.min.y) * canvas.meters_per_mm;
-        ui_kit::note(
+        kit::note(
             ui,
             format!(
                 "1 cm = {} m  ·  1:{}\n{:.1} × {:.1} km  ·  {:.4}, {:.4}",
@@ -267,8 +266,8 @@ impl ArtMapperApp {
 
     fn project_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.set_min_height(ui_kit::ROW_HEIGHT + 4.0);
-            ui.label(egui::RichText::new("ArtMapper").font(ui_kit::semibold(15.0)));
+            ui.set_min_height(kit::ROW_HEIGHT + 4.0);
+            ui.label(egui::RichText::new("ArtMapper").font(kit::semibold(15.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .button("Save")
@@ -304,7 +303,7 @@ impl ArtMapperApp {
             }
         });
         if let Some(line) = line {
-            ui.label(egui::RichText::new(line).size(11.0).color(ui_kit::FAINT));
+            ui.label(egui::RichText::new(line).size(11.0).color(kit::FAINT));
         }
     }
 
@@ -342,11 +341,10 @@ impl ArtMapperApp {
         let modal = egui::Modal::new(egui::Id::unique("unsaved-changes")).show(ctx, |ui| {
             ui.set_width(300.0);
             ui.label(
-                egui::RichText::new(format!("Save changes to {name}?"))
-                    .font(ui_kit::semibold(14.0)),
+                egui::RichText::new(format!("Save changes to {name}?")).font(kit::semibold(14.0)),
             );
             ui.add_space(2.0);
-            ui_kit::hint(
+            kit::hint(
                 ui,
                 match pending {
                     Pending::Close => "Your changes are lost if you close without saving.",
@@ -364,15 +362,15 @@ impl ArtMapperApp {
                         } else {
                             "Save…"
                         })
-                        .font(ui_kit::semibold(12.5))
+                        .font(kit::semibold(12.5))
                         .color(egui::Color32::from_gray(0x16)),
                     )
-                    .fill(ui_kit::ACCENT)
-                    .min_size(egui::vec2(80.0, ui_kit::ROW_HEIGHT));
+                    .fill(kit::ACCENT)
+                    .min_size(egui::vec2(80.0, kit::ROW_HEIGHT));
                     if ui.add(save).clicked() {
                         choice = Some(true);
                     }
-                    let wide = egui::vec2(80.0, ui_kit::ROW_HEIGHT);
+                    let wide = egui::vec2(80.0, kit::ROW_HEIGHT);
                     if ui
                         .add(egui::Button::new("Don't save").min_size(wide))
                         .clicked()
@@ -512,8 +510,8 @@ impl ArtMapperApp {
                     .as_deref()
                     .and_then(file_name)
                     .unwrap_or_else(|| {
-                        let stem =
-                            crate::export_ui::caption_stem(&self.finish).unwrap_or("poster".into());
+                        let stem = crate::ui::export::caption_stem(&self.finish)
+                            .unwrap_or("poster".into());
                         format!("{stem}.{}", project::EXTENSION)
                     });
                 let Some(path) = rfd::FileDialog::new()
@@ -548,9 +546,9 @@ impl ArtMapperApp {
             Mode::Place => {
                 let ready = needs.is_ready();
                 let button = if ready {
-                    ui_kit::primary_button(ui, true, "Preview poster")
+                    kit::primary_button(ui, true, "Preview poster")
                 } else {
-                    ui_kit::wide_button(ui, false, "Preview poster")
+                    kit::wide_button(ui, false, "Preview poster")
                 };
                 if button
                     .on_hover_text("Draw the poster from the downloaded map data")
@@ -567,9 +565,9 @@ impl ArtMapperApp {
                 // a caption field).
                 let drawing =
                     matches!(status, Some(TileStatus::Ready(_))) && self.preview.is_rendering();
-                let button = ui_kit::primary_button(ui, true, "Back to map");
+                let button = kit::primary_button(ui, true, "Back to map");
                 if drawing {
-                    ui_kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
+                    kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
                 }
                 if button.clicked() {
                     self.mode = Mode::Place;
@@ -588,7 +586,7 @@ impl ArtMapperApp {
                 for error in self.tile_store.errors() {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                if ui_kit::wide_button(ui, true, "Try again").clicked() {
+                if kit::wide_button(ui, true, "Try again").clicked() {
                     self.tile_store.retry();
                 }
             }
@@ -694,27 +692,27 @@ impl eframe::App for ArtMapperApp {
             .default_size(300.0)
             .frame(
                 egui::Frame::new()
-                    .fill(ui_kit::PANEL)
+                    .fill(kit::PANEL)
                     .inner_margin(egui::Margin::symmetric(12, 8)),
             )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.project_ui(ui);
-                    ui_kit::section(ui, "Place", |ui| {
+                    kit::section(ui, "Place", |ui| {
                         ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
                     });
-                    ui_kit::section(ui, "Poster", |ui| self.canvas_ui(ui));
+                    kit::section(ui, "Poster", |ui| self.canvas_ui(ui));
                     self.mode_ui(ui, status.as_ref(), &needs);
-                    ui_kit::section(ui, "Style", |ui| style_ui(ui, &mut self.style));
-                    ui_kit::section(ui, "Caption", |ui| {
-                        finish_ui::caption_ui(ui, &mut self.canvas, &mut self.finish);
+                    kit::section(ui, "Style", |ui| style_ui(ui, &mut self.style));
+                    kit::section(ui, "Caption", |ui| {
+                        caption_ui(ui, &mut self.canvas, &mut self.finish);
                     });
-                    ui_kit::section(ui, "Border", |ui| {
-                        finish_ui::border_ui(ui, &mut self.canvas);
-                        finish_ui::attribution_ui(ui, &mut self.finish);
+                    kit::section(ui, "Border", |ui| {
+                        border_ui(ui, &mut self.canvas);
+                        attribution_ui(ui, &mut self.finish);
                     });
-                    ui_kit::section(ui, "Fade", |ui| finish_ui::fade_ui(ui, &mut self.finish));
-                    ui_kit::section(ui, "Export", |ui| {
+                    kit::section(ui, "Fade", |ui| fade_ui(ui, &mut self.finish));
+                    kit::section(ui, "Export", |ui| {
                         let data = match &status {
                             Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
                             _ => None,
@@ -728,7 +726,7 @@ impl eframe::App for ArtMapperApp {
                             data,
                         );
                     });
-                    ui_kit::section(ui, "Map data", |ui| {
+                    kit::section(ui, "Map data", |ui| {
                         self.data_panel.ui(ui, &self.tile_store, &needs);
                     });
                     ui.add_space(12.0);

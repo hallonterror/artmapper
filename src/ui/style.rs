@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::osm::{Layer, RoadClass};
 use crate::style::{LayerStyle, Preset, Rgb, Style};
-use crate::ui_kit;
+use crate::ui::kit;
 
 /// Layers in the order they are listed in the panel, grouped by heading.
 const GROUPS: [(&str, &[Layer]); 4] = [
@@ -31,26 +31,23 @@ const GROUPS: [(&str, &[Layer]); 4] = [
 /// away until wanted.
 pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     let current = Preset::ALL.into_iter().find(|p| p.style() == *style);
-    ui_kit::row(ui, "Preset", |ui| {
-        ui_kit::combo("style-preset", ui, current.map_or("Custom", Preset::name)).show_ui(
-            ui,
-            |ui| {
-                for preset in Preset::ALL {
-                    ui.horizontal(|ui| {
-                        swatch(ui, preset);
-                        if ui
-                            .selectable_label(current == Some(preset), preset.name())
-                            .on_hover_text(preset.description())
-                            .clicked()
-                        {
-                            *style = preset.style();
-                        }
-                    });
-                }
-            },
-        );
+    kit::row(ui, "Preset", |ui| {
+        kit::combo("style-preset", ui, current.map_or("Custom", Preset::name)).show_ui(ui, |ui| {
+            for preset in Preset::ALL {
+                ui.horizontal(|ui| {
+                    swatch(ui, preset);
+                    if ui
+                        .selectable_label(current == Some(preset), preset.name())
+                        .on_hover_text(preset.description())
+                        .clicked()
+                    {
+                        *style = preset.style();
+                    }
+                });
+            }
+        });
     });
-    ui_kit::note(
+    kit::note(
         ui,
         current.map_or(
             "Changed from a preset. Pick one to start over.",
@@ -59,18 +56,18 @@ pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     );
 
     ui.add_space(2.0);
-    egui::CollapsingHeader::new(egui::RichText::new("Colours and layers").color(ui_kit::LABEL))
+    egui::CollapsingHeader::new(egui::RichText::new("Colours and layers").color(kit::LABEL))
         .id_salt("colours-and-layers")
         .default_open(false)
         .show_unindented(ui, |ui| {
-            ui_kit::row(ui, "Paper", |ui| color_button(ui, &mut style.background));
-            ui_kit::row(ui, "Text, border", |ui| color_button(ui, &mut style.ink));
+            kit::row(ui, "Paper", |ui| color_button(ui, &mut style.background));
+            kit::row(ui, "Text, border", |ui| color_button(ui, &mut style.ink));
             for (heading, layers) in GROUPS {
                 ui.add_space(4.0);
                 ui.label(
                     egui::RichText::new(heading)
-                        .font(ui_kit::semibold(11.5))
-                        .color(ui_kit::LABEL),
+                        .font(kit::semibold(11.5))
+                        .color(kit::LABEL),
                 );
                 for &layer in layers {
                     if let Some(layer_style) = style.layers.get_mut(&layer) {
@@ -128,7 +125,7 @@ pub fn layer_toggle_menu(ui: &mut egui::Ui, style: &mut Style) {
 /// width lined up on the right.
 fn layer_row(ui: &mut egui::Ui, layer: Layer, style: &mut LayerStyle) {
     ui.horizontal(|ui| {
-        ui.set_min_height(ui_kit::ROW_HEIGHT);
+        ui.set_min_height(kit::ROW_HEIGHT);
         ui.checkbox(&mut style.visible, layer.label());
         if !style.visible {
             return;
@@ -182,7 +179,7 @@ const WIDTH_FIELD: f32 = 62.0;
 
 fn width_value(ui: &mut egui::Ui, width_mm: &mut f32) {
     ui.add_sized(
-        [WIDTH_FIELD, ui_kit::ROW_HEIGHT - 4.0],
+        [WIDTH_FIELD, kit::ROW_HEIGHT - 4.0],
         egui::DragValue::new(width_mm)
             .range(0.02..=3.0)
             .speed(0.005)
