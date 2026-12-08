@@ -46,6 +46,28 @@ pub struct Caption {
     pub font: String,
     /// Title size relative to the default.
     pub title_scale: f64,
+    /// Which lines are filled in from the map. Projects saved before this
+    /// existed load with all of them off, keeping their text.
+    #[serde(default)]
+    pub auto: AutoFields,
+}
+
+/// Caption lines filled in automatically: the city as the title, the
+/// centre's coordinates as the subtitle, the state or country as the detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AutoFields {
+    pub title: bool,
+    pub subtitle: bool,
+    pub detail: bool,
+}
+
+impl AutoFields {
+    pub const ALL: Self = Self {
+        title: true,
+        subtitle: true,
+        detail: true,
+    };
 }
 
 impl Default for Caption {
@@ -56,6 +78,7 @@ impl Default for Caption {
             detail: String::new(),
             font: String::new(),
             title_scale: 1.0,
+            auto: AutoFields::ALL,
         }
     }
 }

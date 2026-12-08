@@ -1,3 +1,4 @@
+use crate::autofill::AutoFill;
 use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
 use crate::data_ui::MapDataPanel;
 use crate::export_ui::ExportPanel;
@@ -55,8 +56,7 @@ pub struct ArtMapperApp {
     export_panel: ExportPanel,
     finish: Finish,
     frame_overlay: overlay::FrameOverlay,
-    /// The last title filled in from a search, so a new search may replace it.
-    suggested_title: Option<String>,
+    autofill: AutoFill,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl ArtMapperApp {
             export_panel: ExportPanel::default(),
             finish: Finish::default(),
             frame_overlay: overlay::FrameOverlay::default(),
-            suggested_title: None,
+            autofill: AutoFill::default(),
         }
     }
 
@@ -121,12 +121,13 @@ impl ArtMapperApp {
 
     /// Names the poster after a place found by search, unless the user has
     /// typed a title of their own.
-    fn suggest_title(&mut self, place: &str) {
-        let title = &mut self.finish.caption.title;
-        if title.is_empty() || self.suggested_title.as_ref() == Some(title) {
-            *title = finish_ui::title_from_place(place);
-            self.suggested_title = Some(title.clone());
-        }
+    fn suggest_title(&mut self, place: &Place) {
+        self.autofill.place_chosen(
+            finish_ui::title_from_place(&place.name),
+            place.lat,
+            place.lon,
+            &mut self.finish.caption,
+        );
     }
 
     fn receive_results(&mut self) {
@@ -139,7 +140,7 @@ impl ArtMapperApp {
                 Ok(places) => {
                     let first = places[0].clone();
                     self.go_to(first.lat, first.lon, first.zoom);
-                    self.suggest_title(&first.name);
+                    self.suggest_title(&first);
                     self.results = places;
                     self.message = None;
                 }
@@ -276,7 +277,10 @@ impl ArtMapperApp {
             .project_path
             .as_deref()
             .and_then(file_name)
-            .unwrap_or_else(|| format!("poster.{}", project::EXTENSION));
+            .unwrap_or_else(|| {
+                let stem = crate::export_ui::caption_stem(&self.finish).unwrap_or("poster".into());
+                format!("{stem}.{}", project::EXTENSION)
+            });
         let Some(path) = rfd::FileDialog::new()
             .add_filter("ArtMapper project", &[project::EXTENSION])
             .set_file_name(suggested)
@@ -386,7 +390,7 @@ impl ArtMapperApp {
         }
         if let Some(place) = chosen.map(|i| self.results[i].clone()) {
             self.go_to(place.lat, place.lon, place.zoom);
-            self.suggest_title(&place.name);
+            self.suggest_title(&place);
         }
     }
 }
@@ -416,6 +420,12 @@ fn http_options() -> HttpOptions {
 impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive_results();
+        self.autofill.update(
+            &self.canvas,
+            &mut self.finish.caption,
+            &mut self.geocoder,
+            ui.ctx(),
+        );
 
         if self.mode == Mode::Place {
             self.tile_status = None;
@@ -439,7 +449,7 @@ impl eframe::App for ArtMapperApp {
                     egui::CollapsingHeader::new("Caption and border")
                         .default_open(true)
                         .show(ui, |ui| {
-                            finish_ui::caption_ui(ui, &mut self.finish, &self.canvas);
+                            finish_ui::caption_ui(ui, &mut self.finish);
                             ui.add_space(6.0);
                             finish_ui::border_ui(ui, &mut self.canvas);
                             ui.add_space(6.0);
@@ -706,6 +716,8 @@ mod focus_tests {
             3000.0,
         );
         run(&mut app, vec![click(false)], 3000.0);
+        // No place lookups from tests.
+        app.finish.caption.auto = Default::default();
         for (i, c) in ["S", "T", "P"].into_iter().enumerate() {
             // A status row above the caption appears and disappears.
             app.project_message = (i % 2 == 0).then(|| "Saved poster.artmap".to_owned());
@@ -713,5 +725,33 @@ mod focus_tests {
             run(&mut app, vec![], 3000.0);
         }
         assert_eq!(app.finish.caption.title, "STP");
+    }
+
+    /// Starts the app and waits for the caption to fill itself in from the
+    /// map (one Nominatim request): `cargo test -- --ignored fills_in_the_caption`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn fills_in_the_caption() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = ArtMapperApp::new(&cc);
+        let mut frame = eframe::Frame::_new_kittest();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while app.finish.caption.detail.is_empty() {
+            assert!(std::time::Instant::now() < deadline, "timed out");
+            let mut out = ctx.run_ui(input(vec![], 900.0), |ui| {
+                eframe::App::ui(&mut app, ui, &mut frame)
+            });
+            out.textures_delta.clear();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let caption = &app.finish.caption;
+        eprintln!(
+            "{} / {} / {}",
+            caption.title, caption.subtitle, caption.detail
+        );
+        assert_eq!(caption.title, "MINNEAPOLIS");
+        assert_eq!(caption.detail, "MINNESOTA");
+        assert!(caption.subtitle.contains("° N"));
     }
 }

@@ -6,30 +6,33 @@ use crate::canvas::{BorderStyle, PosterCanvas};
 use crate::finish::{BackdropShape, Finish};
 use crate::text::fonts;
 
-pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish, canvas: &PosterCanvas) {
+pub fn caption_ui(ui: &mut egui::Ui, finish: &mut Finish) {
     let caption = &mut finish.caption;
-    text_row(ui, "Title", &mut caption.title, "MINNEAPOLIS");
-    // Button first, from the right, so the text box takes exactly what is
-    // left. Asking for more than the panel has makes the panel grow.
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .small_button("Coordinates")
-                .on_hover_text("Use the poster's centre as the subtitle")
-                .clicked()
-            {
-                caption.subtitle = coordinates(canvas.center_lat, canvas.center_lon);
-            }
-            ui.add(
-                egui::TextEdit::singleline(&mut caption.subtitle)
-                    .id(egui::Id::unique(("caption", "Subtitle")))
-                    .hint_text("Subtitle")
-                    .desired_width(ui.available_width()),
-            );
-        });
-    });
-    text_row(ui, "Detail", &mut caption.detail, "MINNESOTA");
-
+    let auto = &mut caption.auto;
+    text_row(
+        ui,
+        "Title",
+        &mut caption.title,
+        &mut auto.title,
+        "Title, e.g. MINNEAPOLIS",
+        "Use the city at the poster's centre",
+    );
+    text_row(
+        ui,
+        "Subtitle",
+        &mut caption.subtitle,
+        &mut auto.subtitle,
+        "Subtitle, e.g. coordinates",
+        "Use the coordinates of the poster's centre",
+    );
+    text_row(
+        ui,
+        "Detail",
+        &mut caption.detail,
+        &mut auto.detail,
+        "Detail, e.g. MINNESOTA",
+        "Use the state (in the US) or country",
+    );
     let fonts = fonts();
     let shown = if caption.font.is_empty() {
         format!("Default ({})", fonts.default_family())
@@ -140,16 +143,36 @@ pub fn attribution_ui(ui: &mut egui::Ui, finish: &mut Finish) {
         );
 }
 
+/// A caption line with an "Auto" toggle. Typing turns Auto off; turning it
+/// back on fills the line in from the map again.
+///
 /// Text fields get fixed ids. An automatic id depends on what is drawn
 /// before the field, and status rows that come and go (such as "Drawing…")
 /// would change it, dropping the keyboard focus after each keystroke.
-fn text_row(ui: &mut egui::Ui, hint: &str, text: &mut String, example: &str) {
-    ui.add(
-        egui::TextEdit::singleline(text)
-            .id(egui::Id::unique(("caption", hint)))
-            .hint_text(format!("{hint}, e.g. {example}"))
-            .desired_width(f32::INFINITY),
-    );
+fn text_row(
+    ui: &mut egui::Ui,
+    name: &str,
+    text: &mut String,
+    auto: &mut bool,
+    hint: &str,
+    auto_tip: &str,
+) {
+    // Toggle first, from the right, so the text box takes exactly what is
+    // left. Asking for more than the panel has makes the panel grow.
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.toggle_value(auto, "Auto").on_hover_text(auto_tip);
+            let edit = ui.add(
+                egui::TextEdit::singleline(text)
+                    .id(egui::Id::unique(("caption", name)))
+                    .hint_text(hint)
+                    .desired_width(ui.available_width()),
+            );
+            if edit.changed() {
+                *auto = false;
+            }
+        });
+    });
 }
 
 /// "44.9778° N · 93.2650° W"
@@ -185,7 +208,7 @@ mod tests {
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.allocate_ui(egui::vec2(width, 2000.0), |ui| {
                     ui.set_max_width(width);
-                    caption_ui(ui, &mut finish, &canvas);
+                    caption_ui(ui, &mut finish);
                     border_ui(ui, &mut canvas);
                     fade_ui(ui, &mut finish);
                     attribution_ui(ui, &mut finish);

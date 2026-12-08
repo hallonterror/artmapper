@@ -1,7 +1,7 @@
 # ArtMapper
 
 A desktop app for designing minimalist map posters from OpenStreetMap data.
-See [PLAN.md](PLAN.md) for the design and milestones.
+See [PLAN.md](PLAN.md) for the design and milestones, and [WEB_PLAN.md](WEB_PLAN.md) for ideas on a hosted web version.
 
 ## Running
 
@@ -39,9 +39,13 @@ Preview the poster, then use **Export** in the side panel:
 
 ## Caption, border and fade
 
-Under **Caption and border**: a title, a subtitle between two short rules (the
-**Coordinates** button fills in the poster's centre) and a small bold detail line.
-Searching for a place fills in the title. Text uses any installed font; the default
+Under **Caption and border**: a title, a subtitle between two short rules and a
+small bold detail line. Each line has an **Auto** toggle, on for new posters: the
+title becomes the city at the poster's centre, the subtitle its coordinates and the
+detail the state (in the US) or the country. The caption follows the map once it
+stops moving; the city is looked up (on Nominatim, in English) only after the poster
+has moved a fair way. Typing in a line turns its Auto off. A place picked in the
+search becomes the title. Text uses any installed font; the default
 is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is installed,
 else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
 
@@ -57,8 +61,8 @@ There are two fades, each with its own reach and curve:
   map it hides behind the text; below 100% the map shows through faintly. With the
   caption above or below the map, it fades the map edge next to the caption.
 
-Export suggests a file name from the caption's title and detail, such as
-`minneapolis-minnesota.pdf`.
+Saving and exporting suggest a file name: the project's name once it has been saved,
+else the caption's title and detail, such as `minneapolis-minnesota.pdf`.
 
 The frame on the map shows all of this live while you place the poster.
 

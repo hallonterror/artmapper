@@ -1,8 +1,11 @@
-//! Place search with Nominatim, plus parsing of typed-in coordinates.
+//! Place search and reverse lookup with Nominatim, plus parsing of typed-in
+//! coordinates.
 //!
 //! Nominatim's usage policy: at most one request per second, an identifying
 //! User-Agent, and no search-as-you-type. Searches run on a background thread
-//! and are only started when the user submits the query.
+//! and are only started when the user submits the query. Reverse lookups
+//! (which city is the poster in?) are only made once the map has stopped
+//! moving and has moved far since the last one.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -11,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 const NOMINATIM_URL: &str = "https://nominatim.openstreetmap.org/search";
+const REVERSE_URL: &str = "https://nominatim.openstreetmap.org/reverse";
 const MIN_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,23 +73,77 @@ impl NominatimResult {
 
 pub type SearchResult = Result<Vec<Place>, String>;
 
+/// Where a point is, for the caption.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Locality {
+    /// The city, town or village.
+    pub city: Option<String>,
+    /// The state in the US, else the country.
+    pub region: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ReverseResult {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    address: Address,
+}
+
+#[derive(Deserialize, Default)]
+struct Address {
+    city: Option<String>,
+    town: Option<String>,
+    village: Option<String>,
+    municipality: Option<String>,
+    hamlet: Option<String>,
+    state: Option<String>,
+    country: Option<String>,
+    country_code: Option<String>,
+}
+
+impl ReverseResult {
+    fn into_locality(self) -> Locality {
+        let a = self.address;
+        let city = [a.city, a.town, a.village, a.municipality, a.hamlet]
+            .into_iter()
+            .flatten()
+            .next()
+            .or(self.name)
+            .filter(|n| !n.trim().is_empty());
+        let region = if a.country_code.as_deref() == Some("us") {
+            a.state.or(a.country)
+        } else {
+            a.country
+        };
+        Locality { city, region }
+    }
+}
+
 pub struct Geocoder {
     user_agent: &'static str,
     last_request: Arc<Mutex<Option<Instant>>>,
     tx: Sender<SearchResult>,
     rx: Receiver<SearchResult>,
     pending: usize,
+    reverse_tx: Sender<Result<Locality, String>>,
+    reverse_rx: Receiver<Result<Locality, String>>,
+    reverse_pending: bool,
 }
 
 impl Geocoder {
     pub fn new(user_agent: &'static str) -> Self {
         let (tx, rx) = channel();
+        let (reverse_tx, reverse_rx) = channel();
         Self {
             user_agent,
             last_request: Arc::default(),
             tx,
             rx,
             pending: 0,
+            reverse_tx,
+            reverse_rx,
+            reverse_pending: false,
         }
     }
 
@@ -97,18 +155,46 @@ impl Geocoder {
     pub fn search(&mut self, query: String, ctx: eframe::egui::Context) {
         self.pending += 1;
         let tx = self.tx.clone();
-        let last_request = Arc::clone(&self.last_request);
         let user_agent = self.user_agent;
+        self.spawn(ctx, move || {
+            let _ = tx.send(fetch(&query, user_agent));
+        });
+    }
+
+    /// Whether a reverse lookup is under way.
+    pub fn is_looking_up(&self) -> bool {
+        self.reverse_pending
+    }
+
+    /// Starts looking up the city and region at a point.
+    pub fn reverse(&mut self, lat: f64, lon: f64, ctx: eframe::egui::Context) {
+        self.reverse_pending = true;
+        let tx = self.reverse_tx.clone();
+        let user_agent = self.user_agent;
+        self.spawn(ctx, move || {
+            let _ = tx.send(fetch_reverse(lat, lon, user_agent));
+        });
+    }
+
+    /// Returns a finished reverse lookup, if any.
+    pub fn poll_reverse(&mut self) -> Option<Result<Locality, String>> {
+        let result = self.reverse_rx.try_recv().ok()?;
+        self.reverse_pending = false;
+        Some(result)
+    }
+
+    /// Runs a request on a background thread, at most one per second.
+    fn spawn(&self, ctx: eframe::egui::Context, request: impl FnOnce() + Send + 'static) {
+        let last_request = Arc::clone(&self.last_request);
         std::thread::spawn(move || {
-            // Hold the lock for the whole request so searches go out one at a time.
+            // Hold the lock for the whole request so requests go out one at a time.
             let mut last = last_request.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(wait) = last.and_then(|t| MIN_INTERVAL.checked_sub(t.elapsed())) {
                 std::thread::sleep(wait);
             }
-            let result = fetch(&query, user_agent);
+            request();
             *last = Some(Instant::now());
             drop(last);
-            let _ = tx.send(result);
             ctx.request_repaint();
         });
     }
@@ -138,9 +224,66 @@ fn fetch(query: &str, user_agent: &str) -> SearchResult {
         .collect())
 }
 
+/// Names come in English, so the detail line reads "SWEDEN" rather than
+/// "SVERIGE" and matches the US state names.
+fn fetch_reverse(lat: f64, lon: f64, user_agent: &str) -> Result<Locality, String> {
+    let result: ReverseResult = ureq::get(REVERSE_URL)
+        .header("User-Agent", user_agent)
+        .query("lat", format!("{lat:.5}"))
+        .query("lon", format!("{lon:.5}"))
+        .query("format", "jsonv2")
+        .query("zoom", "10")
+        .query("accept-language", "en")
+        .call()
+        .map_err(|e| format!("Place lookup failed: {e}"))?
+        .body_mut()
+        .read_json()
+        .map_err(|e| format!("Unexpected place lookup response: {e}"))?;
+    Ok(result.into_locality())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn locality(json: &str) -> Locality {
+        serde_json::from_str::<ReverseResult>(json)
+            .unwrap()
+            .into_locality()
+    }
+
+    /// One real request: `cargo test -- --ignored looks_up_minneapolis`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn looks_up_minneapolis() {
+        let place = fetch_reverse(44.9778, -93.2650, crate::app::USER_AGENT).unwrap();
+        assert_eq!(place.city.as_deref(), Some("Minneapolis"));
+        assert_eq!(place.region.as_deref(), Some("Minnesota"));
+    }
+
+    #[test]
+    fn reverse_lookup_gives_city_and_state_or_country() {
+        let us = locality(
+            r#"{"name":"Minneapolis","address":{"city":"Minneapolis",
+            "county":"Hennepin County","state":"Minnesota",
+            "country":"United States","country_code":"us"}}"#,
+        );
+        assert_eq!(us.city.as_deref(), Some("Minneapolis"));
+        assert_eq!(us.region.as_deref(), Some("Minnesota"));
+        let se = locality(
+            r#"{"name":"Stockholm","address":{"municipality":"Stockholm Municipality",
+            "city":"Stockholm","state":"Stockholm County","country":"Sweden",
+            "country_code":"se"}}"#,
+        );
+        assert_eq!(se.city.as_deref(), Some("Stockholm"));
+        assert_eq!(se.region.as_deref(), Some("Sweden"));
+        let town = locality(
+            r#"{"address":{"town":"Stillwater","state":"Minnesota","country_code":"us"}}"#,
+        );
+        assert_eq!(town.city.as_deref(), Some("Stillwater"));
+        let sea = locality(r#"{"error":"Unable to geocode"}"#);
+        assert_eq!(sea, Locality::default());
+    }
 
     #[test]
     fn parses_comma_separated_coordinates() {

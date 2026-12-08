@@ -1,4 +1,5 @@
 mod app;
+mod autofill;
 mod canvas;
 mod data_ui;
 mod export;

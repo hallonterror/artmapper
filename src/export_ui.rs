@@ -166,6 +166,19 @@ fn default_name(
     if let Some(stem) = project.and_then(Path::file_stem) {
         return format!("{}.{}", stem.to_string_lossy(), format.extension());
     }
+    let stem = caption_stem(finish).unwrap_or_else(|| {
+        format!(
+            "poster-{}x{}cm",
+            (canvas.width_mm / 10.0).round(),
+            (canvas.height_mm / 10.0).round()
+        )
+    });
+    format!("{stem}.{}", format.extension())
+}
+
+/// A file name from the caption's title and detail: "minneapolis-minnesota".
+/// The subtitle is left out, as it usually holds coordinates.
+pub fn caption_stem(finish: &Finish) -> Option<String> {
     let caption = &finish.caption;
     let words: Vec<String> = [&caption.title, &caption.detail]
         .iter()
@@ -173,16 +186,7 @@ fn default_name(
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .collect();
-    let stem = if words.is_empty() {
-        format!(
-            "poster-{}x{}cm",
-            (canvas.width_mm / 10.0).round(),
-            (canvas.height_mm / 10.0).round()
-        )
-    } else {
-        words.join("-")
-    };
-    format!("{stem}.{}", format.extension())
+    (!words.is_empty()).then(|| words.join("-"))
 }
 
 #[cfg(test)]
