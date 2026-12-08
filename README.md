@@ -3,6 +3,8 @@
 A desktop app for designing minimalist map posters from OpenStreetMap data.
 See [docs/plan.md](docs/plan.md) for the design and milestones, and [docs/web-plan.md](docs/web-plan.md) for ideas on a hosted web version.
 
+![ArtMapper previewing a 50 × 70 cm Minneapolis poster](docs/images/window.png)
+
 ## Running
 
 Requires Rust (stable). With Homebrew's `rustup`, put its tools on your `PATH`:
@@ -62,6 +64,14 @@ Under **Style**, pick a preset; hovering one shows what it is:
 - **Figure-ground**: built-up land solid black with the streets as white gaps, after
   Nolli's 1748 map of Rome. Areas without land use in OpenStreetMap stay white.
 - **Ink on cream** and **Built-up blocks**.
+
+The presets on the same Minneapolis poster (50 × 70 cm, 1:28 000):
+
+| Classic | White on black | Classic, blue water | Nordic | Vintage |
+| :-: | :-: | :-: | :-: | :-: |
+| <img src="docs/images/preset-classic.png" alt="Classic" width="150"> | <img src="docs/images/preset-night.png" alt="White on black" width="150"> | <img src="docs/images/preset-blue-water.png" alt="Classic, blue water" width="150"> | <img src="docs/images/preset-nordic.png" alt="Nordic" width="150"> | <img src="docs/images/preset-vintage.png" alt="Vintage" width="150"> |
+| **Blueprint** | **Gold on green** | **Figure-ground** | **Ink on cream** | **Built-up blocks** |
+| <img src="docs/images/preset-blueprint.png" alt="Blueprint" width="150"> | <img src="docs/images/preset-gold-on-green.png" alt="Gold on green" width="150"> | <img src="docs/images/preset-figure-ground.png" alt="Figure-ground" width="150"> | <img src="docs/images/preset-ink.png" alt="Ink on cream" width="150"> | <img src="docs/images/preset-blocks.png" alt="Built-up blocks" width="150"> |
 
 Paper, text and per-layer colours and line widths are under **Colours and layers**,
 folded away until wanted. Right-click the map or preview to show or hide layers.
