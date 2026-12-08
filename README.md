@@ -115,4 +115,33 @@ The frame on the map shows all of this live while you place the poster.
 - [x] M5 – fade, borders, caption
 - [ ] M6 – large areas (regional extracts done)
 
-Map data © OpenStreetMap contributors.
+## License
+
+ArtMapper's code is licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT license ([LICENSE-MIT](LICENSE-MIT))
+
+at your option. Contributions are accepted under the same terms.
+
+### Data and services
+
+The licence above covers the code only. The app uses these services, each under
+its own terms:
+
+- **Map data** © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+  contributors, under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/).
+  Posters made from it are "produced works": when you show, share or sell one,
+  credit "© OpenStreetMap contributors" (the *Credit* option prints this on the
+  poster).
+- **Regional extracts** from [Geofabrik](https://download.geofabrik.de).
+- **Background map** while placing the poster: tiles from
+  `tile.openstreetmap.org`, under the
+  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+- **Place search and caption lookup**:
+  [Nominatim](https://nominatim.org), under its
+  [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
+  (at most one request per second).
+- **Fonts**: the panel uses the system font. Caption text uses installed fonts
+  at run time; none are shipped, except egui's bundled Ubuntu font
+  ([Ubuntu Font Licence](https://ubuntu.com/legal/font-licence)) as a fallback.
