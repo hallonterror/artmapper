@@ -96,6 +96,10 @@ fn style(style: &mut egui::Style) {
     s.slider_rail_height = 3.0;
     s.indent = 14.0;
     s.combo_height = 400.0;
+    // A scroll bar beside the controls instead of over their right edge.
+    s.scroll = egui::style::ScrollStyle::solid();
+    s.scroll.bar_width = 6.0;
+    s.scroll.bar_inner_margin = 6.0;
 
     let v = &mut style.visuals;
     v.dark_mode = true;
