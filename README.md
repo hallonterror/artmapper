@@ -117,12 +117,7 @@ The frame on the map shows all of this live while you place the poster.
 
 ## License
 
-ArtMapper's code is licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option. Contributions are accepted under the same terms.
+ArtMapper's code is licensed under the [MIT License](LICENSE).
 
 ### Data and services
 
