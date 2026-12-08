@@ -35,7 +35,8 @@ OpenStreetMap data. The first target is the Twin Cities (Minneapolis–St. Paul,
 
 ## Reference poster (Stockholm)
 
-Photos are in [docs/reference](docs/reference/). What the poster does:
+The photos are kept locally (`docs/reference/`, not in the repository, as the
+poster design is not ours to publish). What the poster does:
 
 - **Lines only, no fills.** White paper with black lines. Nothing is filled in: no water
   fill, no parks, no buildings.

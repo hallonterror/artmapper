@@ -1,4 +1,18 @@
+# Build output
 /target
-.DS_Store
-/cache
 /dist
+
+# Map data and caches (the app keeps its cache in the OS cache folder)
+/cache
+*.osm.pbf
+
+# Posters and projects made with the app
+*.artmap
+/*.pdf
+/*.svg
+/*.png
+
+# Reference photos of a commercial poster: not ours to publish
+/docs/reference/
+
+.DS_Store
