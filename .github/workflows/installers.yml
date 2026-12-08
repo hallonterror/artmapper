@@ -1,8 +1,8 @@
-# Builds the Windows installer and a plain zip.
+# Builds the Windows installer and zip, and the Mac app as a .dmg.
 # - Pushing a tag such as v0.1.0 also attaches them to a GitHub Release.
 # - "Run workflow" on the Actions tab builds them without a release; they
 #   can be downloaded from the run's page.
-name: Windows installer
+name: Build installers
 
 on:
   push:
@@ -65,3 +65,34 @@ jobs:
           files: |
             dist/*.exe
             dist/*.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build the app and the disk image
+        run: scripts/bundle-macos.sh --universal --dmg
+
+      - name: Check the app runs on both kinds of Mac
+        run: lipo -archs dist/ArtMapper.app/Contents/MacOS/artmapper | grep -q "x86_64 arm64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArtMapper-macos
+          path: dist/*.dmg
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.dmg

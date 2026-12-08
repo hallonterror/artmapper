@@ -27,8 +27,16 @@ scripts/bundle-macos.sh --install
 
 builds `dist/ArtMapper.app` (release build, icon, `.artmap` file type), signs it
 for this Mac and copies it to `/Applications`. After that, double-clicking an
-`.artmap` file opens it in ArtMapper. Without `--install` it only builds the app.
-Project files can also be dropped on the window, or given on the command line.
+`.artmap` file opens it in ArtMapper. Project files can also be dropped on the
+window, or given on the command line. Without `--install` it only builds the
+app; `--dmg` also packs it into a disk image, and `--universal` makes one app for
+both Apple Silicon and Intel Macs.
+
+A ready-made `ArtMapper-….dmg` is on the
+[Releases](https://github.com/hallonterror/artmapper/releases) page: open it and
+drag ArtMapper to Applications. It is not signed by Apple, so the first time
+macOS says it can't be opened. Go to **System Settings → Privacy & Security**
+and click **Open Anyway** next to ArtMapper; after that it opens normally.
 
 ## Installing on Windows
 
@@ -40,9 +48,9 @@ signed, so Windows first shows "Windows protected your PC": choose **More info**
 then **Run anyway**. The zip next to it holds the bare `ArtMapper.exe` for those
 who would rather not install anything.
 
-Both are built on GitHub (`.github/workflows/windows.yml`): pushing a tag such
-as `v0.1.0` builds them and attaches them to a release, and **Run workflow** on
-the Actions tab builds them without one.
+Both are built on GitHub (`.github/workflows/installers.yml`), together with
+the Mac disk image: pushing a tag such as `v0.1.0` builds them and attaches them
+to a release, and **Run workflow** on the Actions tab builds them without one.
 
 The app icon is drawn in `packaging/icon.svg`; after changing it,
 `cargo test -- --ignored app_icon` makes the Mac and Windows icons from it.
