@@ -11,7 +11,7 @@ use crate::text::{Fonts, TextShape, fonts};
 
 pub const ATTRIBUTION: &str = "© OpenStreetMap contributors";
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Finish {
     pub caption: Caption,
@@ -21,17 +21,6 @@ pub struct Finish {
     pub backdrop: Backdrop,
     /// Print the "© OpenStreetMap contributors" credit the data licence asks for.
     pub attribution: bool,
-}
-
-impl Default for Finish {
-    fn default() -> Self {
-        Self {
-            caption: Caption::default(),
-            edges: EdgeFade::default(),
-            backdrop: Backdrop::default(),
-            attribution: true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
