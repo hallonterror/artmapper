@@ -1116,4 +1116,51 @@ mod look {
         writer.finish().unwrap();
         std::fs::write(path, out).unwrap();
     }
+
+    /// The window as shown in the readme: a Minneapolis poster in Preview.
+    /// `cargo test --release -- --ignored readme_screenshot`, which writes
+    /// `docs/images/window.png` (or `ARTMAPPER_SHOT`).
+    #[test]
+    #[ignore = "needs the imported Minnesota region; writes the readme picture"]
+    fn readme_screenshot() {
+        let path = std::env::var("ARTMAPPER_SHOT").unwrap_or("docs/images/window.png".into());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1280.0, 860.0))
+            .with_accessibility_check(false)
+            .with_pixels_per_point(2.0)
+            .build_eframe(|cc| {
+                let mut app = ArtMapperApp::new(cc);
+                app.canvas.center_lat = 44.9640;
+                app.canvas.meters_per_mm = 28.0;
+                app.finish.caption.auto = Default::default();
+                app.finish.caption.title = "MINNEAPOLIS".into();
+                app.finish.caption.subtitle = "44.9640° N · 93.2650° W".into();
+                app.finish.caption.detail = "MINNESOTA".into();
+                app.query = "Minneapolis".into();
+                app.mode = Mode::Preview;
+                app
+            });
+        let start = std::time::Instant::now();
+        loop {
+            harness.run_steps(1);
+            let app = harness.state();
+            if app.preview.texture.is_some() && !app.preview.is_rendering() {
+                break;
+            }
+            assert!(
+                start.elapsed().as_secs() < 120,
+                "the preview did not finish"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        harness.run_steps(3);
+        let image = harness.render().expect("render");
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, image.width(), image.height());
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(image.as_raw()).unwrap();
+        writer.finish().unwrap();
+        std::fs::write(path, out).unwrap();
+    }
 }

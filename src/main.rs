@@ -2,6 +2,8 @@ mod app;
 mod canvas;
 mod export;
 mod finish;
+#[cfg(test)]
+mod gallery;
 mod geocode;
 mod geom;
 #[cfg(test)]
