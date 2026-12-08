@@ -30,6 +30,23 @@ for this Mac and copies it to `/Applications`. After that, double-clicking an
 `.artmap` file opens it in ArtMapper. Without `--install` it only builds the app.
 Project files can also be dropped on the window, or given on the command line.
 
+## Installing on Windows
+
+Download `ArtMapper-Setup-….exe` from the
+[Releases](https://github.com/hallonterror/artmapper/releases) page and run it.
+It installs for your user only (no administrator rights needed), adds ArtMapper
+to the Start menu and makes `.artmap` files open in it. The installer is not
+signed, so Windows first shows "Windows protected your PC": choose **More info**,
+then **Run anyway**. The zip next to it holds the bare `ArtMapper.exe` for those
+who would rather not install anything.
+
+Both are built on GitHub (`.github/workflows/windows.yml`): pushing a tag such
+as `v0.1.0` builds them and attaches them to a release, and **Run workflow** on
+the Actions tab builds them without one.
+
+The app icon is drawn in `packaging/icon.svg`; after changing it,
+`cargo test -- --ignored app_icon` makes the Mac and Windows icons from it.
+
 ## Projects
 
 **Open…** and **Save** in the top-right corner keep a poster as a `.artmap`

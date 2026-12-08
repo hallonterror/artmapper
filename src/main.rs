@@ -1,3 +1,6 @@
+// A release build on Windows opens no console window next to the app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod canvas;
 mod export;
@@ -30,7 +33,8 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("ArtMapper")
-            .with_inner_size([1280.0, 860.0]),
+            .with_inner_size([1280.0, 860.0])
+            .with_icon(window_icon()),
         ..Default::default()
     };
 
@@ -39,4 +43,14 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| Ok(Box::new(app::ArtMapperApp::new(cc)))),
     )
+}
+
+/// The icon for the window and the taskbar. The Mac app takes its icon from
+/// the bundle; this one shows when it runs without one (`cargo run`).
+fn window_icon() -> eframe::egui::IconData {
+    #[cfg(target_os = "macos")]
+    let png = include_bytes!("../packaging/macos/icon.png");
+    #[cfg(not(target_os = "macos"))]
+    let png = include_bytes!("../packaging/windows/icon-256.png");
+    eframe::icon_data::from_png_bytes(png).unwrap_or_default()
 }
