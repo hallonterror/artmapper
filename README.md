@@ -40,15 +40,22 @@ changes asks whether to save them first.
 
 ## Map data
 
-Posters are drawn from OpenStreetMap data downloaded per region from
-[Geofabrik](https://download.geofabrik.de) (Minnesota is about 290 MB). When the
-poster covers an area that isn't downloaded yet, a **Download …** button appears
-above **Preview poster**, which stays off until the data is there. A region is
-imported once and works offline after that; a poster across a border (say Minnesota
-and Wisconsin) uses both. A dropped download continues where it stopped. Under
-**Map data** you can also import any `.osm.pbf` file you downloaded yourself.
+The app uses two kinds of map data:
 
-Everything is cached in `~/Library/Caches/ArtMapper` on macOS.
+- **The background map** you pan and zoom to place the poster: ordinary map
+  pictures from openstreetmap.org, fetched as you browse. They are only a guide
+  and never end up on the poster.
+- **The poster data**: OpenStreetMap roads, water, parks and land use, downloaded
+  one region at a time from [Geofabrik](https://download.geofabrik.de) (Minnesota
+  is about 290 MB). When the poster covers an area that isn't downloaded yet, a
+  **Download …** button appears above **Preview poster**, which stays off until
+  the data is there. Each region is downloaded once (a dropped download continues
+  where it stopped), split into small tiles on disk and then drawn without the
+  internet. A poster across a border (say Minnesota and Wisconsin) uses both
+  regions. Under **Map data** you can also import any `.osm.pbf` file you
+  downloaded yourself.
+
+Both are kept in `~/Library/Caches/ArtMapper` on macOS.
 
 ## Styles
 
@@ -83,29 +90,31 @@ Preview the poster, then use **Export** in the side panel:
 - **PDF**: vectors at true paper size; what most print shops want.
 - **SVG**: vectors in millimetres with one layer per feature type, for Inkscape or
   Illustrator.
-- **PNG**: 150–600 DPI, with the DPI stored in the file. It is drawn in bands, so
+- **PNG**: 150, 200, 300 or 600 DPI, with the DPI stored in the file. It is drawn in bands, so
   even a large poster at 600 DPI needs little memory.
 
 ## Caption, border and fade
 
-Under **Caption and border**: a title, a subtitle between two short rules and a
+Under **Caption**: where it goes (on the map, below or above), a title, a subtitle between two short rules and a
 small bold detail line. Each line has an **Auto** toggle, on for new posters: the
 title becomes the city at the poster's centre, the subtitle its coordinates and the
 detail the state (in the US) or the country. The caption follows the map once it
 stops moving; the city is looked up (on Nominatim, in English) only after the poster
 has moved a fair way. Typing in a line turns its Auto off. A place picked in the
-search becomes the title. Text uses any installed font; the default
+search becomes the title. Text uses any installed font (**Font**, with **Title
+size**); the default
 is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is installed,
 else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
 
-Borders: none, single, double, or thick and thin (as on the Stockholm poster), with an
-adjustable white margin. The "© OpenStreetMap contributors" credit is printed small in
-a corner unless turned off.
+Under **Border**: none, single, double, or thick and thin (as on the Stockholm
+poster), with an adjustable white margin. **Credit** prints "© OpenStreetMap
+contributors" small in a corner. It is off by default; turn it on for posters you
+share (see [Data and services](#data-and-services)).
 
-There are two fades, each with its own reach and curve:
+Under **Fade**, two fades, each with its own reach and curve:
 
-- **Fade the edges** (off by default): all four edges of the map fade to the paper.
-- **Behind caption**: *Band* fades across the full width, *Glow* fades in an oval
+- **Edges** (off by default): all four edges of the map fade to the paper.
+- **Behind text**: *Band* fades across the full width, *Glow* fades in an oval
   around the text so the map stays visible beside it. *Strength* sets how much of the
   map it hides behind the text; below 100% the map shows through faintly. With the
   caption above or below the map, it fades the map edge next to the caption.
@@ -123,7 +132,8 @@ The frame on the map shows all of this live while you place the poster.
 - [x] M3 – styling, layer toggles and project files
 - [x] M4 – export (SVG, PDF, PNG)
 - [x] M5 – fade, borders, caption
-- [ ] M6 – large areas (regional extracts done)
+- [ ] M6 – large areas: regional extracts and background loading done; merged
+  building footprints still to do
 
 ## License
 
@@ -137,12 +147,15 @@ its own terms:
 - **Map data** © [OpenStreetMap](https://www.openstreetmap.org/copyright)
   contributors, under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/).
   Posters made from it are "produced works": when you show, share or sell one,
-  credit "© OpenStreetMap contributors" (the *Credit* option prints this on the
-  poster).
-- **Regional extracts** from [Geofabrik](https://download.geofabrik.de).
-- **Background map** while placing the poster: tiles from
-  `tile.openstreetmap.org`, under the
-  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+  credit "© OpenStreetMap contributors" (turn on *Credit* under Border to print it
+  on the poster). The downloaded regions stay on your computer; if you ever share
+  that data itself, it must stay under the ODbL.
+- **Poster data** downloads from [Geofabrik](https://download.geofabrik.de), which
+  offers OpenStreetMap extracts for free download.
+- **Background map** while placing the poster: map pictures from
+  `tile.openstreetmap.org`, under its
+  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). These
+  are not the poster data and are not used for posters or exports.
 - **Place search and caption lookup**:
   [Nominatim](https://nominatim.org), under its
   [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
