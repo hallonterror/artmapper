@@ -1,5 +1,6 @@
 //! Draws the app icon from `packaging/icon.svg`: the Mac picture with its
-//! padding and shadow, and a Windows `.ico` and window icon cut to the tile.
+//! padding and shadow, and a square Windows `.ico` and window icon cut to the
+//! tile, like the posters the app makes.
 //! `cargo test -- --ignored app_icon`
 
 use resvg::{tiny_skia, usvg};
@@ -43,6 +44,27 @@ fn ico(pngs: &[(u32, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+/// The same drawing with square corners: every `rx` attribute removed.
+fn square_corners(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len());
+    let mut rest = svg;
+    while let Some(start) = rest.find(" rx=\"") {
+        out.push_str(&rest[..start]);
+        let value = &rest[start + 5..];
+        rest = &value[value.find('"').map_or(value.len(), |end| end + 1)..];
+    }
+    out.push_str(rest);
+    out
+}
+
+#[test]
+fn square_corners_drops_only_the_radius() {
+    assert_eq!(
+        square_corners(r##"<rect x="1" rx="185" fill="#fff"/><rect rx="2"/>"##),
+        r##"<rect x="1" fill="#fff"/><rect/>"##
+    );
+}
+
 #[test]
 fn the_ico_directory_points_at_each_picture() {
     let data = ico(&[(16, vec![1, 2, 3]), (256, vec![4, 5])]);
@@ -58,20 +80,21 @@ fn the_ico_directory_points_at_each_picture() {
 #[test]
 #[ignore = "writes the icon pictures in packaging/"]
 fn app_icon() {
-    let svg = std::fs::read(SOURCE).unwrap();
-    let tree = usvg::Tree::from_data(&svg, &usvg::Options::default()).unwrap();
+    let svg = std::fs::read_to_string(SOURCE).unwrap();
+    let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
 
     draw(&tree, 0.0, 1024.0, 1024)
         .save_png("packaging/macos/icon.png")
         .unwrap();
 
+    let square = usvg::Tree::from_str(&square_corners(&svg), &usvg::Options::default()).unwrap();
     let (origin, extent) = WINDOWS_CROP;
     let pngs: Vec<(u32, Vec<u8>)> = ICO_SIZES
         .iter()
         .map(|&size| {
             (
                 size,
-                draw(&tree, origin, extent, size).encode_png().unwrap(),
+                draw(&square, origin, extent, size).encode_png().unwrap(),
             )
         })
         .collect();
