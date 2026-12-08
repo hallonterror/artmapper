@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- ArtMapper's icon: a small Classic poster. A highway and a main road
+       cross a river over a thin street grid, and the double border frames
+       it. The tile follows Apple's icon grid (824 on 1024, corner radius
+       185); the Windows icon is cut to the poster. -->
+  <defs>
+    <clipPath id="map">
+      <rect x="196" y="196" width="632" height="632"/>
+    </clipPath>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#fff" filter="url(#shadow)"/>
+
+  <g clip-path="url(#map)" fill="none" stroke-linecap="butt">
+    <!-- Local streets, thin and grey -->
+    <g stroke-width="6" stroke="#8c8c8c">
+      <path d="M 244 150 V 880 M 292 150 V 880 M 340 150 V 880 M 388 150 V 880 M 436 150 V 880
+               M 484 150 V 880 M 580 150 V 880 M 628 150 V 880 M 676 150 V 880 M 724 150 V 880 M 772 150 V 880"/>
+      <path d="M 150 236 H 880 M 150 284 H 880 M 150 332 H 880 M 150 380 H 880 M 150 428 H 880
+               M 150 476 H 880 M 150 524 H 880 M 150 572 H 880 M 150 620 H 880 M 150 668 H 880
+               M 150 716 H 880 M 150 764 H 880"/>
+    </g>
+    <!-- The river: no streets on it, thin banks -->
+    <g>
+      <path id="river" d="M 330 150 C 360 300 470 380 600 450 C 720 515 760 640 740 880"
+            stroke="#1a1a1a" stroke-width="92"/>
+      <path d="M 330 150 C 360 300 470 380 600 450 C 720 515 760 640 740 880"
+            stroke="#fff" stroke-width="80"/>
+    </g>
+    <!-- Main road, over its bridge -->
+    <path d="M 532 150 V 880" stroke="#1a1a1a" stroke-width="22"/>
+    <!-- Highway -->
+    <path d="M 150 690 C 360 660 560 600 880 560" stroke="#1a1a1a" stroke-width="46"/>
+  </g>
+
+  <!-- Thick and thin border, as on the Stockholm poster -->
+  <rect x="170" y="170" width="684" height="684" fill="none" stroke="#1a1a1a" stroke-width="18"/>
+  <rect x="193" y="193" width="638" height="638" fill="none" stroke="#1a1a1a" stroke-width="5"/>
+</svg>
