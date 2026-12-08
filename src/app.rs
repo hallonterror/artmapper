@@ -1,5 +1,5 @@
 use crate::autofill::AutoFill;
-use crate::canvas::{CaptionPlacement, PAPER_PRESETS, PosterCanvas};
+use crate::canvas::{PAPER_PRESETS, PosterCanvas};
 use crate::data_ui::MapDataPanel;
 use crate::export_ui::ExportPanel;
 use crate::finish::Finish;
@@ -11,6 +11,7 @@ use crate::overlay;
 use crate::project::{self, Project};
 use crate::style::Style;
 use crate::style_ui::{layer_toggle_menu, style_ui};
+use crate::ui_kit;
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -70,6 +71,7 @@ enum Mode {
 impl ArtMapperApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::text::preload();
+        crate::ui_kit::apply(&cc.egui_ctx);
         let mut map_memory = MapMemory::default();
         map_memory.center_at(start_position());
         let _ = map_memory.set_zoom(START_ZOOM);
@@ -150,63 +152,64 @@ impl ArtMapperApp {
     }
 
     fn canvas_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Poster");
         let canvas = &mut self.canvas;
 
         let preset = canvas.preset_index();
         let selected = preset.map_or("Custom", |i| PAPER_PRESETS[i].0);
-        egui::ComboBox::from_label("Paper")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
+        ui_kit::row(ui, "Paper", |ui| {
+            ui_kit::combo("paper", ui, selected).show_ui(ui, |ui| {
                 for (index, &(name, short, long)) in PAPER_PRESETS.iter().enumerate() {
                     if ui.selectable_label(preset == Some(index), name).clicked() {
                         canvas.set_paper(short, long);
                     }
                 }
             });
+        });
 
-        ui.horizontal(|ui| {
+        ui_kit::row(ui, "Size", |ui| {
             let mut width_cm = canvas.width_mm / 10.0;
             let mut height_cm = canvas.height_mm / 10.0;
-            let mut changed = ui.add(cm_drag_value(&mut width_cm)).changed();
+            let field = egui::vec2(
+                (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - 10.0) / 2.0,
+                ui_kit::ROW_HEIGHT - 4.0,
+            );
+            let mut changed = ui.add_sized(field, cm_drag_value(&mut width_cm)).changed();
             ui.label("×");
-            changed |= ui.add(cm_drag_value(&mut height_cm)).changed();
+            changed |= ui.add_sized(field, cm_drag_value(&mut height_cm)).changed();
             if changed {
                 canvas.width_mm = width_cm * 10.0;
                 canvas.height_mm = height_cm * 10.0;
             }
         });
 
-        ui.horizontal(|ui| {
-            let landscape = canvas.is_landscape();
-            if ui.selectable_label(!landscape, "Portrait").clicked() && landscape {
-                canvas.rotate_paper();
-            }
-            if ui.selectable_label(landscape, "Landscape").clicked() && !landscape {
+        ui_kit::row(ui, "Orientation", |ui| {
+            let mut landscape = canvas.is_landscape();
+            if ui_kit::segmented(
+                ui,
+                &mut landscape,
+                &[(false, "Portrait"), (true, "Landscape")],
+            )
+            .changed()
+            {
                 canvas.rotate_paper();
             }
         });
 
-        ui.horizontal(|ui| {
-            ui.label("Caption");
-            for (placement, name) in CaptionPlacement::ALL {
-                ui.selectable_value(&mut canvas.caption, placement, name);
-            }
-        });
-
-        ui.add_space(4.0);
-        ui.label("Scale");
         let mut meters_per_mm = canvas.meters_per_mm;
-        let slider = egui::Slider::new(&mut meters_per_mm, 1.0..=2000.0)
-            .logarithmic(true)
-            .show_value(false);
         let placing = self.mode == Mode::Place;
-        if ui
-            .add_enabled(placing, slider)
+        let changed = ui_kit::row(ui, "Scale", |ui| {
+            ui.spacing_mut().slider_width = ui.available_width();
+            ui.add_enabled(
+                placing,
+                egui::Slider::new(&mut meters_per_mm, 1.0..=2000.0)
+                    .logarithmic(true)
+                    .show_value(false),
+            )
             .on_hover_text("Same as zooming the map")
             .on_disabled_hover_text("Go back to the map to change the scale")
             .changed()
-        {
+        });
+        if changed {
             // Halving metres per millimetre means zooming in one level.
             let zoom = self.map_memory.zoom() + (canvas.meters_per_mm / meters_per_mm).log2();
             let _ = self.map_memory.set_zoom(zoom);
@@ -214,36 +217,39 @@ impl ArtMapperApp {
         let map = canvas.map_rect_mm();
         let ground_w = (map.max.x - map.min.x) * canvas.meters_per_mm;
         let ground_h = (map.max.y - map.min.y) * canvas.meters_per_mm;
-        ui.label(format!(
-            "1 cm = {} m  ·  1:{}",
-            format_number(canvas.meters_per_mm * 10.0),
-            format_number(canvas.scale_denominator())
-        ));
-        ui.label(format!(
-            "Map area: {:.1} × {:.1} km",
-            ground_w / 1000.0,
-            ground_h / 1000.0
-        ));
-        ui.label(format!(
-            "Center: {:.5}, {:.5}",
-            canvas.center_lat, canvas.center_lon
-        ));
-        if placing {
-            ui.weak("Pan and zoom the map to place it in the frame.");
-        }
+        ui_kit::note(
+            ui,
+            format!(
+                "1 cm = {} m  ·  1:{}\n{:.1} × {:.1} km  ·  {:.4}, {:.4}",
+                format_number(canvas.meters_per_mm * 10.0),
+                format_number(canvas.scale_denominator()),
+                ground_w / 1000.0,
+                ground_h / 1000.0,
+                canvas.center_lat,
+                canvas.center_lon
+            ),
+        );
     }
 
     fn project_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Open…").clicked() {
-                self.open_project();
-            }
-            if ui.button("Save…").clicked() {
-                self.save_project();
-            }
+            ui.set_min_height(ui_kit::ROW_HEIGHT + 4.0);
+            ui.label(egui::RichText::new("ArtMapper").font(ui_kit::semibold(15.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("Save…")
+                    .on_hover_text("Save the project")
+                    .clicked()
+                {
+                    self.save_project();
+                }
+                if ui.button("Open…").on_hover_text("Open a project").clicked() {
+                    self.open_project();
+                }
+            });
         });
         if let Some(message) = &self.project_message {
-            ui.weak(message);
+            ui.label(egui::RichText::new(message).size(11.0).color(ui_kit::FAINT));
         }
     }
 
@@ -297,10 +303,10 @@ impl ArtMapperApp {
     }
 
     fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>) {
+        ui.add_space(8.0);
         match self.mode {
             Mode::Place => {
-                if ui
-                    .add(egui::Button::new("Preview poster").min_size(egui::vec2(140.0, 28.0)))
+                if ui_kit::primary_button(ui, true, "Preview poster")
                     .on_hover_text("Download map data for the frame and draw the poster")
                     .clicked()
                 {
@@ -309,23 +315,18 @@ impl ArtMapperApp {
                 }
             }
             Mode::Preview => {
-                // The drawing spinner sits beside the button, so the rows
-                // below never move while the preview redraws (every
-                // keystroke in a caption field).
+                // The drawing spinner sits inside the button, so nothing
+                // below moves while the preview redraws (every keystroke in
+                // a caption field).
                 let drawing =
                     matches!(status, Some(TileStatus::Ready(_))) && self.preview.is_rendering();
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(egui::Button::new("Back to map").min_size(egui::vec2(140.0, 28.0)))
-                        .clicked()
-                    {
-                        self.mode = Mode::Place;
-                    }
-                    if drawing {
-                        ui.spinner();
-                        ui.label("Drawing…");
-                    }
-                });
+                let button = ui_kit::primary_button(ui, true, "Back to map");
+                if drawing {
+                    ui_kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
+                }
+                if button.clicked() {
+                    self.mode = Mode::Place;
+                }
             }
         }
 
@@ -335,7 +336,8 @@ impl ArtMapperApp {
                     egui::ProgressBar::new(*done as f32 / (*total).max(1) as f32)
                         .text(format!("Map data: {done} of {total} tiles")),
                 );
-                ui.weak(
+                ui_kit::hint(
+                    ui,
                     "Areas load once and are cached. From Overpass a new city can take \
                      minutes; a downloaded region (see Map data) loads at once.",
                 );
@@ -344,35 +346,44 @@ impl ArtMapperApp {
                 for error in self.tile_store.errors() {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                if ui.button("Try again").clicked() {
+                if ui_kit::wide_button(ui, true, "Try again").clicked() {
                     self.tile_store.retry();
                 }
-                ui.weak("Or download the region under Map data and draw from that.");
+                ui_kit::hint(
+                    ui,
+                    "Or download the region under Map data and draw from that.",
+                );
             }
             _ => {}
         }
     }
 
     fn search_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label("Find a place or enter \"lat, lon\"");
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.query)
-                .id(egui::Id::unique("place-search"))
-                .hint_text("Minneapolis, MN")
-                .desired_width(f32::INFINITY),
-        );
-        let entered = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.horizontal(|ui| {
-            let clicked = ui
-                .add_enabled(!self.geocoder.is_busy(), egui::Button::new("Search"))
-                .clicked();
-            if self.geocoder.is_busy() {
-                ui.spinner();
-            }
-            if (entered || clicked) && !self.geocoder.is_busy() {
-                self.submit_query(ui.ctx());
-            }
-        });
+        // Button first, from the right, so the field takes what is left.
+        let (entered, clicked) = ui
+            .horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let busy = self.geocoder.is_busy();
+                    let clicked = ui.add_enabled(!busy, egui::Button::new("Search")).clicked();
+                    if busy {
+                        ui.spinner();
+                    }
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .id(egui::Id::unique("place-search"))
+                            .hint_text("Find a place, or lat, lon")
+                            .desired_width(ui.available_width()),
+                    );
+                    let entered =
+                        response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    (entered, clicked)
+                })
+                .inner
+            })
+            .inner;
+        if (entered || clicked) && !self.geocoder.is_busy() {
+            self.submit_query(ui.ctx());
+        }
 
         if let Some(message) = &self.message {
             ui.colored_label(ui.visuals().warn_fg_color, message);
@@ -434,58 +445,49 @@ impl eframe::App for ArtMapperApp {
 
         egui::Panel::left("controls")
             .resizable(true)
-            .default_size(280.0)
+            .default_size(300.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(ui_kit::PANEL)
+                    .inner_margin(egui::Margin::symmetric(12, 8)),
+            )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading("ArtMapper");
                     self.project_ui(ui);
-                    ui.separator();
-                    ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
-                    ui.separator();
-                    self.canvas_ui(ui);
-                    ui.separator();
+                    ui_kit::section(ui, "Place", |ui| {
+                        ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
+                    });
+                    ui_kit::section(ui, "Poster", |ui| self.canvas_ui(ui));
                     self.mode_ui(ui, status.as_ref());
-                    ui.separator();
-                    egui::CollapsingHeader::new("Caption and border")
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            finish_ui::caption_ui(ui, &mut self.finish);
-                            ui.add_space(6.0);
-                            finish_ui::border_ui(ui, &mut self.canvas);
-                            ui.add_space(6.0);
-                            finish_ui::fade_ui(ui, &mut self.finish);
-                            ui.add_space(6.0);
-                            finish_ui::attribution_ui(ui, &mut self.finish);
-                        });
-                    ui.separator();
-                    egui::CollapsingHeader::new("Export")
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            let data = match &status {
-                                Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
-                                _ => None,
-                            };
-                            self.export_panel.ui(
-                                ui,
-                                &self.canvas,
-                                &self.style,
-                                &self.finish,
-                                self.project_path.as_deref(),
-                                data,
-                            );
-                        });
-                    ui.separator();
-                    egui::CollapsingHeader::new("Map data")
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            let b = self.canvas.bounds();
-                            let tiles = tiles_covering(b.south, b.west, b.north, b.east);
-                            self.data_panel.ui(ui, &mut self.tile_store, &tiles);
-                        });
-                    ui.separator();
-                    egui::CollapsingHeader::new("Style")
-                        .default_open(true)
-                        .show(ui, |ui| style_ui(ui, &mut self.style));
+                    ui_kit::section(ui, "Style", |ui| style_ui(ui, &mut self.style));
+                    ui_kit::section(ui, "Caption", |ui| {
+                        finish_ui::caption_ui(ui, &mut self.canvas, &mut self.finish);
+                    });
+                    ui_kit::section(ui, "Border", |ui| {
+                        finish_ui::border_ui(ui, &mut self.canvas);
+                        finish_ui::attribution_ui(ui, &mut self.finish);
+                    });
+                    ui_kit::section(ui, "Fade", |ui| finish_ui::fade_ui(ui, &mut self.finish));
+                    ui_kit::section(ui, "Export", |ui| {
+                        let data = match &status {
+                            Some(TileStatus::Ready(data)) => Some(Arc::clone(data)),
+                            _ => None,
+                        };
+                        self.export_panel.ui(
+                            ui,
+                            &self.canvas,
+                            &self.style,
+                            &self.finish,
+                            self.project_path.as_deref(),
+                            data,
+                        );
+                    });
+                    ui_kit::section(ui, "Map data", |ui| {
+                        let b = self.canvas.bounds();
+                        let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+                        self.data_panel.ui(ui, &mut self.tile_store, &tiles);
+                    });
+                    ui.add_space(12.0);
                 });
             });
 
@@ -694,10 +696,7 @@ mod focus_tests {
         let title = update
             .nodes
             .iter()
-            .find(|(_, n)| {
-                n.role() == Role::TextInput
-                    && n.placeholder().is_some_and(|p| p.starts_with("Title"))
-            })
+            .find(|(_, n)| n.role() == Role::TextInput && n.placeholder() == Some("MINNEAPOLIS"))
             .and_then(|(_, n)| n.bounds())
             .expect("title field");
         let at = egui::pos2(
@@ -753,5 +752,72 @@ mod focus_tests {
         assert_eq!(caption.title, "MINNEAPOLIS");
         assert_eq!(caption.detail, "MINNESOTA");
         assert!(caption.subtitle.contains("° N"));
+    }
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::*;
+    use egui_kittest::kittest::Queryable;
+
+    /// The side panel is resizable and grows to fit what it holds. A control
+    /// that asks for a bit more than the width it has makes the panel grow
+    /// on every frame, squeezing the map. Its width must settle.
+    #[test]
+    fn the_side_panel_keeps_its_width() {
+        for (width, preview) in [(900.0, false), (1400.0, false), (1400.0, true)] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(width, 800.0))
+                .with_pixels_per_point(2.0)
+                .with_accessibility_check(false)
+                .build_eframe(|cc| {
+                    let mut app = ArtMapperApp::new(cc);
+                    app.finish.caption.auto = Default::default();
+                    app.finish.caption.title = "MINNEAPOLIS–SAINT PAUL METROPOLITAN".into();
+                    app.finish.caption.subtitle = "44.9778° N · 93.2650° W".into();
+                    app.query = "Minneapolis, Hennepin County, Minnesota, United States".into();
+                    if preview {
+                        app.mode = Mode::Preview;
+                    }
+                    app
+                });
+            harness.run_steps(3);
+            let before = harness.get_by_label("Save…").rect().right();
+            harness.run_steps(30);
+            let after = harness.get_by_label("Save…").rect().right();
+            assert!((after - before).abs() < 0.5, "{before} -> {after}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod look {
+    use super::*;
+
+    /// Draws the window offscreen to a PNG, to look at the side panel:
+    /// `ARTMAPPER_SHOT=/tmp/x.png cargo test -- --ignored window_screenshot`.
+    #[test]
+    #[ignore = "writes a picture for a person to look at"]
+    fn window_screenshot() {
+        let path = std::env::var("ARTMAPPER_SHOT").unwrap_or("window.png".into());
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1100.0, 1500.0))
+            .with_accessibility_check(false)
+            .with_pixels_per_point(2.0)
+            .build_eframe(|cc| {
+                let mut app = ArtMapperApp::new(cc);
+                app.finish.caption.auto = Default::default();
+                app.finish.caption.title = "MINNEAPOLIS".into();
+                app
+            });
+        harness.run_steps(4);
+        let image = harness.render().expect("render");
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, image.width(), image.height());
+        encoder.set_color(png::ColorType::Rgba);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(image.as_raw()).unwrap();
+        writer.finish().unwrap();
+        std::fs::write(path, out).unwrap();
     }
 }

@@ -22,3 +22,6 @@ ttf-parser = "0.25.1"
 ureq = { version = "3.6.0", features = ["json"] }
 walkers = "0.68.0"
 zstd = "0.13"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu", "eframe"] }

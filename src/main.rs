@@ -17,6 +17,7 @@ mod scene;
 mod style;
 mod style_ui;
 mod text;
+mod ui_kit;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {

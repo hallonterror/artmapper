@@ -5,6 +5,7 @@ use eframe::egui;
 
 use crate::osm::{Layer, RoadClass};
 use crate::style::{LayerStyle, Preset, Rgb, Style};
+use crate::ui_kit;
 
 /// Layers in the order they are listed in the panel, grouped by heading.
 const GROUPS: [(&str, &[Layer]); 4] = [
@@ -30,41 +31,47 @@ const GROUPS: [(&str, &[Layer]); 4] = [
 /// away until wanted.
 pub fn style_ui(ui: &mut egui::Ui, style: &mut Style) {
     let current = Preset::ALL.into_iter().find(|p| p.style() == *style);
-    egui::ComboBox::from_label("Preset")
-        .selected_text(current.map_or("Custom", Preset::name))
-        .height(400.0)
-        .show_ui(ui, |ui| {
-            for preset in Preset::ALL {
-                ui.horizontal(|ui| {
-                    swatch(ui, preset);
-                    if ui
-                        .selectable_label(current == Some(preset), preset.name())
-                        .on_hover_text(preset.description())
-                        .clicked()
-                    {
-                        *style = preset.style();
-                    }
-                });
-            }
-        });
-    if let Some(preset) = current {
-        ui.weak(preset.description());
-    } else {
-        ui.weak("Changed from a preset. Pick one to start over.");
-    }
+    ui_kit::row(ui, "Preset", |ui| {
+        ui_kit::combo("style-preset", ui, current.map_or("Custom", Preset::name)).show_ui(
+            ui,
+            |ui| {
+                for preset in Preset::ALL {
+                    ui.horizontal(|ui| {
+                        swatch(ui, preset);
+                        if ui
+                            .selectable_label(current == Some(preset), preset.name())
+                            .on_hover_text(preset.description())
+                            .clicked()
+                        {
+                            *style = preset.style();
+                        }
+                    });
+                }
+            },
+        );
+    });
+    ui_kit::note(
+        ui,
+        current.map_or(
+            "Changed from a preset. Pick one to start over.",
+            Preset::description,
+        ),
+    );
 
-    egui::CollapsingHeader::new("Colours and layers")
+    ui.add_space(2.0);
+    egui::CollapsingHeader::new(egui::RichText::new("Colours and layers").color(ui_kit::LABEL))
+        .id_salt("colours-and-layers")
         .default_open(false)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                color_button(ui, &mut style.background);
-                ui.label("Paper");
-                color_button(ui, &mut style.ink);
-                ui.label("Text and border");
-            });
+        .show_unindented(ui, |ui| {
+            ui_kit::row(ui, "Paper", |ui| color_button(ui, &mut style.background));
+            ui_kit::row(ui, "Text, border", |ui| color_button(ui, &mut style.ink));
             for (heading, layers) in GROUPS {
                 ui.add_space(4.0);
-                ui.strong(heading);
+                ui.label(
+                    egui::RichText::new(heading)
+                        .font(ui_kit::semibold(11.5))
+                        .color(ui_kit::LABEL),
+                );
                 for &layer in layers {
                     if let Some(layer_style) = style.layers.get_mut(&layer) {
                         layer_row(ui, layer, layer_style);
@@ -117,36 +124,50 @@ pub fn layer_toggle_menu(ui: &mut egui::Ui, style: &mut Style) {
     }
 }
 
+/// A layer: its visibility and name on the left, its colours and line
+/// width lined up on the right.
 fn layer_row(ui: &mut egui::Ui, layer: Layer, style: &mut LayerStyle) {
-    ui.checkbox(&mut style.visible, layer.label());
-    if !style.visible {
-        return;
-    }
-    ui.indent(layer.key(), |ui| {
-        ui.horizontal(|ui| {
+    ui.horizontal(|ui| {
+        ui.set_min_height(ui_kit::ROW_HEIGHT);
+        ui.checkbox(&mut style.visible, layer.label());
+        if !style.visible {
+            return;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if layer.is_area() {
-                optional_color(ui, "Fill", &mut style.fill, Rgb::gray(220));
-                optional_color(ui, "Outline", &mut style.stroke, Rgb::gray(40));
                 if style.stroke.is_some() {
                     width_value(ui, &mut style.width_mm);
+                } else {
+                    // Keep the colour columns in place.
+                    ui.add_space(WIDTH_FIELD + ui.spacing().item_spacing.x);
                 }
+                optional_color(ui, "Outline", &mut style.stroke, Rgb::gray(40));
+                optional_color(ui, "Fill", &mut style.fill, Rgb::gray(220));
             } else {
+                width_value(ui, &mut style.width_mm);
                 let color = style.stroke.get_or_insert(Rgb::gray(20));
                 color_button(ui, color);
-                width_value(ui, &mut style.width_mm);
             }
         });
     });
 }
 
-/// A checkbox that turns a colour on or off, with a colour button when on.
+/// A colour swatch that can be turned off; hover says what it is.
 fn optional_color(ui: &mut egui::Ui, label: &str, color: &mut Option<Rgb>, default: Rgb) {
     let mut enabled = color.is_some();
-    if ui.checkbox(&mut enabled, label).changed() {
-        *color = enabled.then_some(default);
-    }
     if let Some(color) = color {
-        color_button(ui, color);
+        ui.scope(|ui| {
+            color_button(ui, color);
+        })
+        .response
+        .on_hover_text(label);
+    }
+    if ui
+        .checkbox(&mut enabled, "")
+        .on_hover_text(format!("{label} on or off"))
+        .changed()
+    {
+        *color = enabled.then_some(default);
     }
 }
 
@@ -157,8 +178,11 @@ fn color_button(ui: &mut egui::Ui, color: &mut Rgb) {
     }
 }
 
+const WIDTH_FIELD: f32 = 62.0;
+
 fn width_value(ui: &mut egui::Ui, width_mm: &mut f32) {
-    ui.add(
+    ui.add_sized(
+        [WIDTH_FIELD, ui_kit::ROW_HEIGHT - 4.0],
         egui::DragValue::new(width_mm)
             .range(0.02..=3.0)
             .speed(0.005)

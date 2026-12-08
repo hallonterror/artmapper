@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use eframe::egui;
 
+use crate::ui_kit;
+
 use crate::loader::TileStore;
 use crate::osm::geofabrik::{self, GeoRegion, Index};
 use crate::osm::local::{self, Coverage};
@@ -75,11 +77,15 @@ impl MapDataPanel {
 
         let regions = store.regions();
         if regions.is_empty() {
-            ui.weak("No downloaded regions yet. Map data comes from Overpass, tile by tile.");
+            ui_kit::hint(
+                ui,
+                "No downloaded regions yet. Map data comes from Overpass, tile by tile.",
+            );
         } else {
-            for region in &regions {
-                ui.label(format!("✔ {}", region.manifest.name));
-            }
+            let names: Vec<&str> = regions.iter().map(|r| r.manifest.name.as_str()).collect();
+            ui_kit::row(ui, "Downloaded", |ui| {
+                ui.label(names.join(", "));
+            });
         }
 
         let missing: Vec<TileKey> = if tiles.len() > MAX_CHECKED_TILES {
@@ -92,16 +98,15 @@ impl MapDataPanel {
                 .collect()
         };
         if tiles.len() > MAX_CHECKED_TILES {
-            ui.weak("Zoom in to see which regions the poster needs.");
+            ui_kit::hint(ui, "Zoom in to see which regions the poster needs.");
         } else if missing.is_empty() {
-            ui.weak("The poster area is covered by downloaded data.");
+            ui_kit::hint(ui, "The poster area is covered by downloaded data.");
         } else {
             self.suggestions_ui(ui, &missing);
         }
 
         ui.add_enabled_ui(!self.is_busy(), |ui| {
-            if ui
-                .button("Use a file you downloaded…")
+            if ui_kit::wide_button(ui, true, "Use a file you downloaded…")
                 .on_hover_text("Import an .osm.pbf extract, e.g. from Geofabrik or BBBike")
                 .clicked()
                 && let Some(path) = rfd::FileDialog::new()
@@ -113,7 +118,10 @@ impl MapDataPanel {
         });
 
         self.job_ui(ui);
-        ui.weak("Data © OpenStreetMap contributors. Extracts by Geofabrik.");
+        ui_kit::hint(
+            ui,
+            "Data © OpenStreetMap contributors. Extracts by Geofabrik.",
+        );
     }
 
     fn suggestions_ui(&mut self, ui: &mut egui::Ui, missing: &[TileKey]) {
@@ -165,11 +173,11 @@ impl MapDataPanel {
             }
         }
         if needed.is_empty() {
-            ui.weak("No downloadable region covers this area.");
+            ui_kit::hint(ui, "No downloadable region covers this area.");
             return;
         }
 
-        ui.label("Download the region once to draw posters offline:");
+        ui_kit::hint(ui, "Download the region once to draw posters offline:");
         for &i in needed.keys() {
             let region = &index.regions[i];
             let size = self.size_of(region, ui.ctx());
@@ -177,8 +185,7 @@ impl MapDataPanel {
                 Some(bytes) => format!("Download {} ({})", region.name, format_size(bytes)),
                 None => format!("Download {}", region.name),
             };
-            if ui
-                .add_enabled(!self.is_busy(), egui::Button::new(label))
+            if ui_kit::wide_button(ui, !self.is_busy(), &label)
                 .on_hover_text("Daily extract from download.geofabrik.de")
                 .clicked()
             {
@@ -348,7 +355,7 @@ impl MapDataPanel {
                 dismiss = ui.small_button("OK").clicked();
             }
         }
-        if !job.finished && ui.button("Cancel").clicked() {
+        if !job.finished && ui_kit::wide_button(ui, true, "Cancel").clicked() {
             job.cancel.store(true, Ordering::Relaxed);
         }
         if dismiss {

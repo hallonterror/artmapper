@@ -421,7 +421,14 @@ mod tests {
     }
 
     fn get(url: &str, dest: &Path) -> Result<PathBuf, String> {
-        download_url(url, "Test", dest, "test", &|_, _| {}, &AtomicBool::new(false))
+        download_url(
+            url,
+            "Test",
+            dest,
+            "test",
+            &|_, _| {},
+            &AtomicBool::new(false),
+        )
     }
 
     #[test]

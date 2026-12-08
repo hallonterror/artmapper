@@ -13,6 +13,7 @@ use crate::finish::{Finish, decorations};
 use crate::osm::MapData;
 use crate::scene::Scene;
 use crate::style::Style;
+use crate::ui_kit;
 
 pub struct ExportPanel {
     format: Format,
@@ -57,63 +58,64 @@ impl ExportPanel {
             }));
         }
 
-        ui.horizontal(|ui| {
-            for format in Format::ALL {
-                ui.selectable_value(&mut self.format, format, format.name());
-            }
+        let formats = Format::ALL.map(|f| (f, f.name()));
+        ui_kit::row(ui, "Format", |ui| {
+            ui_kit::segmented(ui, &mut self.format, &formats);
         });
         match self.format {
             Format::Png => {
-                ui.horizontal(|ui| {
-                    egui::ComboBox::from_label("DPI")
-                        .selected_text(self.dpi.to_string())
-                        .show_ui(ui, |ui| {
-                            for dpi in DPI_CHOICES {
-                                ui.selectable_value(&mut self.dpi, dpi, dpi.to_string());
-                            }
-                        });
+                ui_kit::row(ui, "Resolution", |ui| {
                     let (w, h) = image_size(canvas, self.dpi);
-                    ui.weak(format!("{w} × {h} px"));
+                    ui_kit::combo(
+                        "export-dpi",
+                        ui,
+                        format!("{} DPI  ·  {w} × {h} px", self.dpi),
+                    )
+                    .show_ui(ui, |ui| {
+                        for dpi in DPI_CHOICES {
+                            ui.selectable_value(&mut self.dpi, dpi, format!("{dpi} DPI"));
+                        }
+                    });
                 });
-                ui.weak("300 DPI suits most prints; 150 is fine for large posters seen from afar.");
+                ui_kit::note(
+                    ui,
+                    "300 DPI suits most prints; 150 is fine for large posters seen from afar.",
+                );
             }
-            Format::Svg => {
-                ui.weak("Vectors at true size, one layer per feature type. Opens in Inkscape or Illustrator.");
-            }
-            Format::Pdf => {
-                ui.weak("Vectors at true size. What most print shops want.");
-            }
+            Format::Svg => ui_kit::note(
+                ui,
+                "Vectors at true size, one layer per feature type. Opens in Inkscape or Illustrator.",
+            ),
+            Format::Pdf => ui_kit::note(ui, "Vectors at true size. What most print shops want."),
         }
 
         let busy = self.running.is_some();
         let has_data = data.is_some();
-        ui.horizontal(|ui| {
-            let button = ui
-                .add_enabled(data.is_some() && !busy, egui::Button::new("Export…"))
-                .on_disabled_hover_text("Preview the poster first so its map data is loaded");
-            if busy {
-                ui.spinner();
-                ui.label("Exporting…");
-            }
-            if button.clicked()
-                && let Some(data) = data
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter(self.format.name(), &[self.format.extension()])
-                    .set_file_name(default_name(canvas, finish, project, self.format))
-                    .save_file()
-            {
-                self.start(
-                    path,
-                    canvas.clone(),
-                    style.clone(),
-                    finish.clone(),
-                    data,
-                    ui.ctx(),
-                );
-            }
-        });
+        ui.add_space(4.0);
+        let label = if busy { "Exporting…" } else { "Export…" };
+        let button = ui_kit::primary_button(ui, has_data && !busy, label)
+            .on_disabled_hover_text("Preview the poster first so its map data is loaded");
+        if busy {
+            ui_kit::spinner_in(ui, button.rect, egui::Color32::from_gray(0x40));
+        }
+        if button.clicked()
+            && let Some(data) = data
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter(self.format.name(), &[self.format.extension()])
+                .set_file_name(default_name(canvas, finish, project, self.format))
+                .save_file()
+        {
+            self.start(
+                path,
+                canvas.clone(),
+                style.clone(),
+                finish.clone(),
+                data,
+                ui.ctx(),
+            );
+        }
         if !has_data && !busy {
-            ui.weak("Preview the poster to load its map data, then export.");
+            ui_kit::hint(ui, "Preview the poster to load its map data, then export.");
         }
         match &self.message {
             Some(Ok(text)) => {

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ArtMapper side panel – style options</title>
+<style>
+  body { margin: 0; padding: 24px; background: #0e0e10; color: #ddd;
+         font: 14px -apple-system, system-ui, sans-serif; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  .lead { color: #999; margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 20px; }
+  .opt > h2 { font-size: 14px; margin: 0 0 2px; color: #eee; }
+  .opt > p { font-size: 12px; color: #999; margin: 0 0 10px; min-height: 32px; }
+  .panel { width: 260px; padding: 14px; box-sizing: border-box; }
+
+  /* ---------- Today: egui defaults ---------- */
+  .now { background: #1b1b1b; color: #a0a0a0; font: 13.5px "Ubuntu", "Helvetica Neue", sans-serif; border: 1px solid #333; }
+  .now .head { color: #d0d0d0; margin-bottom: 8px; }
+  .now .head::before { content: "⏷ "; font-size: 11px; }
+  .now .row { display: flex; align-items: center; gap: 6px; margin: 6px 0; flex-wrap: wrap; }
+  .now .slider { width: 110px; height: 4px; background: #3c3c3c; border-radius: 2px; position: relative; }
+  .now .slider i { position: absolute; left: 0; top: 0; height: 4px; width: 40%; background: #5a8fd8; border-radius: 2px; }
+  .now .slider b { position: absolute; left: 40%; top: -5px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #a0a0a0; }
+  .now .num { background: #3c3c3c; color: #ddd; padding: 1px 5px; border-radius: 3px; }
+  .now .btn { background: #3c3c3c; color: #ddd; padding: 2px 7px; border-radius: 3px; }
+  .now .sel { background: #2d5a8c; }
+  .now .edit { background: #0a0a0a; border: 1px solid #3c3c3c; color: #ddd; padding: 2px 5px; border-radius: 3px; width: 150px; }
+
+  /* ---------- A: inspector ---------- */
+  .a { background: #232323; color: #e6e6e6; font: 12px "Inter", -apple-system, system-ui, sans-serif; border: 1px solid #333; }
+  .a .head { font-size: 10.5px; font-weight: 600; letter-spacing: .08em; color: #8a8a8a; text-transform: uppercase;
+             padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; }
+  .a .head span { color: #666; }
+  .a .row { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; height: 28px; }
+  .a .lbl { color: #9a9a9a; }
+  .a .ctl { display: flex; align-items: center; gap: 8px; }
+  .a .slider { flex: 1; height: 2px; background: #444; position: relative; }
+  .a .slider i { position: absolute; left: 0; height: 2px; width: 40%; background: #e6e6e6; }
+  .a .slider b { position: absolute; left: 40%; top: -5px; width: 4px; height: 12px; margin-left: -2px; background: #e6e6e6; border-radius: 1px; }
+  .a .num { width: 44px; text-align: right; background: #2c2c2c; border: 1px solid #3a3a3a; border-radius: 3px; padding: 3px 5px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+  .a .seg { display: flex; width: 100%; border: 1px solid #3a3a3a; border-radius: 3px; overflow: hidden; }
+  .a .seg span { flex: 1; text-align: center; padding: 4px 0; color: #9a9a9a; }
+  .a .seg span + span { border-left: 1px solid #3a3a3a; }
+  .a .seg .on { background: #3d3d3d; color: #fff; }
+  .a .edit { width: 100%; background: #2c2c2c; border: 1px solid #3a3a3a; border-radius: 3px; padding: 4px 6px; box-sizing: border-box; }
+  .a .btn { margin-top: 12px; text-align: center; background: #e6e6e6; color: #111; border-radius: 3px; padding: 6px; font-weight: 600; }
+
+  /* ---------- B: macOS-like ---------- */
+  .b { background: #282828; color: #e8e8e8; font: 13px -apple-system, "SF Pro Text", system-ui, sans-serif; border-radius: 10px; border: 1px solid #3a3a3a; }
+  .b .head { font-size: 11px; font-weight: 600; color: #9b9b9b; margin: 0 2px 6px; }
+  .b .box { background: #323232; border-radius: 8px; padding: 2px 10px; }
+  .b .row { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; height: 32px; }
+  .b .row + .row { border-top: 1px solid #3d3d3d; }
+  .b .ctl { display: flex; align-items: center; gap: 8px; }
+  .b .slider { flex: 1; height: 4px; background: #4a4a4a; border-radius: 2px; position: relative; }
+  .b .slider i { position: absolute; left: 0; height: 4px; width: 40%; background: #0a84ff; border-radius: 2px; }
+  .b .slider b { position: absolute; left: 40%; top: -7px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: #f2f2f2; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+  .b .num { width: 38px; text-align: right; color: #bbb; font-variant-numeric: tabular-nums; }
+  .b .seg { display: flex; width: 100%; background: #1f1f1f; border-radius: 7px; padding: 2px; }
+  .b .seg span { flex: 1; text-align: center; padding: 3px 0; font-size: 12px; color: #ccc; border-radius: 5px; }
+  .b .seg .on { background: #5b5b5b; color: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .b .edit { width: 100%; background: #1f1f1f; border-radius: 6px; padding: 4px 7px; box-sizing: border-box; box-shadow: inset 0 0 0 1px #444; }
+  .b .btn { margin-top: 12px; text-align: center; background: #0a84ff; color: #fff; border-radius: 6px; padding: 5px; font-weight: 500; }
+
+  /* ---------- C: web components (shadcn/ui-like) ---------- */
+  .c { background: #09090b; color: #fafafa; font: 13px "Inter", "Geist", system-ui, sans-serif; border: 1px solid #27272a; border-radius: 12px; }
+  .c .head { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+  .c .sub { color: #a1a1aa; font-size: 12px; margin-bottom: 12px; }
+  .c .field { margin-bottom: 14px; }
+  .c .top { display: flex; justify-content: space-between; font-weight: 500; margin-bottom: 8px; }
+  .c .top span { color: #a1a1aa; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .c .slider { height: 6px; background: #27272a; border-radius: 3px; position: relative; }
+  .c .slider i { position: absolute; left: 0; height: 6px; width: 40%; background: #fafafa; border-radius: 3px; }
+  .c .slider b { position: absolute; left: 40%; top: -5px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #09090b; border: 2px solid #fafafa; box-sizing: border-box; }
+  .c .seg { display: flex; background: #27272a; border-radius: 8px; padding: 3px; }
+  .c .seg span { flex: 1; text-align: center; padding: 5px 0; color: #a1a1aa; border-radius: 6px; font-weight: 500; }
+  .c .seg .on { background: #09090b; color: #fafafa; }
+  .c .edit { border: 1px solid #27272a; border-radius: 8px; padding: 7px 10px; }
+  .c .btn { text-align: center; background: #fafafa; color: #09090b; border-radius: 8px; padding: 8px; font-weight: 500; }
+</style>
+</head>
+<body>
+<h1>Side panel style options</h1>
+<p class="lead">The same three controls in each: the caption position, the fade reach slider, the title text and the export button.</p>
+
+<div class="grid">
+
+  <div class="opt">
+    <h2>Today</h2>
+    <p>egui's default look. Labels and controls flow left to right, so rows have different widths and wrap.</p>
+    <div class="panel now">
+      <div class="head">Caption</div>
+      <div class="row"><span class="btn sel">On map</span><span class="btn">Below</span><span class="btn">Above</span></div>
+      <div class="row"><span class="edit">MINNEAPOLIS</span><span class="btn">Auto</span></div>
+      <div class="row"><div class="slider"><i></i><b></b></div><span class="num">0.12</span><span>Reach</span></div>
+      <div class="row"><span class="btn">Export PDF…</span></div>
+    </div>
+  </div>
+
+  <div class="opt">
+    <h2>A · Inspector</h2>
+    <p>Figma/Blender-style property panel: label column, flat square controls, quiet greys, one light accent.</p>
+    <div class="panel a">
+      <div class="head">Caption <span>▾</span></div>
+      <div class="row"><span class="lbl">Position</span><div class="seg"><span class="on">On map</span><span>Below</span><span>Above</span></div></div>
+      <div class="row"><span class="lbl">Title</span><span class="edit">MINNEAPOLIS</span></div>
+      <div class="row"><span class="lbl">Fade reach</span><div class="ctl"><div class="slider"><i></i><b></b></div><span class="num">12 %</span></div></div>
+      <div class="btn">Export PDF</div>
+    </div>
+  </div>
+
+  <div class="opt">
+    <h2>B · Mac-like</h2>
+    <p>Grouped rows as in macOS settings and inspectors: rounded groups, pill segments, round knob, blue accent.</p>
+    <div class="panel b">
+      <div class="head">Caption</div>
+      <div class="box">
+        <div class="row"><span>Position</span><div class="seg"><span class="on">On map</span><span>Below</span><span>Above</span></div></div>
+        <div class="row"><span>Title</span><span class="edit">MINNEAPOLIS</span></div>
+        <div class="row"><span>Reach</span><div class="ctl"><div class="slider"><i></i><b></b></div><span class="num">12 %</span></div></div>
+      </div>
+      <div class="btn">Export PDF</div>
+    </div>
+  </div>
+
+  <div class="opt">
+    <h2>C · Web UI</h2>
+    <p>HTML/CSS with a modern component set (shadcn/ui style). Needs the UI rewritten; same panel on desktop and web.</p>
+    <div class="panel c">
+      <div class="head">Caption</div>
+      <div class="sub">Text printed on the poster.</div>
+      <div class="field"><div class="seg"><span class="on">On map</span><span>Below</span><span>Above</span></div></div>
+      <div class="field"><div class="edit">MINNEAPOLIS</div></div>
+      <div class="field"><div class="top">Fade reach <span>12 %</span></div><div class="slider"><i></i><b></b></div></div>
+      <div class="btn">Export PDF</div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
