@@ -20,7 +20,7 @@ use rayon::prelude::*;
 
 use super::local::{self, Coverage, Manifest};
 use super::multipolygon::assemble_rings;
-use super::overpass::{TileKey, tiles_covering};
+use super::tile::{TileKey, tiles_covering};
 use super::{ElementId, Feature, Geometry, LatLon, Layer, classify_with, tilefile};
 
 const PASSES: u64 = 3;

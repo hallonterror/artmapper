@@ -31,7 +31,7 @@ The public OpenStreetMap services' usage policies forbid heavy use by apps:
 |---|---|---|
 | Background map for placing the poster | tile.openstreetmap.org | Own vector tiles, or a paid provider (MapTiler, Stadia, …) |
 | Place search and the caption's city | nominatim.openstreetmap.org | Paid geocoder, or a self-hosted Nominatim/Photon |
-| Map data where no region is imported | Overpass API | Our own tiles for the whole world |
+| Map data | Geofabrik extracts, imported on the user's machine | Our own tiles for the whole world, imported on a server |
 
 ## Hosting the map data
 

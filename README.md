@@ -27,11 +27,13 @@ changes asks whether to save them first.
 
 ## Map data
 
-Posters are drawn from OpenStreetMap data. Under **Map data** the app offers to
-download the region around the poster from [Geofabrik](https://download.geofabrik.de)
-(Minnesota is about 290 MB). It is imported once and works offline after that. Areas
-without a downloaded region are fetched from the Overpass API instead. You can also
-import any `.osm.pbf` file you downloaded yourself.
+Posters are drawn from OpenStreetMap data downloaded per region from
+[Geofabrik](https://download.geofabrik.de) (Minnesota is about 290 MB). When the
+poster covers an area that isn't downloaded yet, a **Download …** button appears
+above **Preview poster**, which stays off until the data is there. A region is
+imported once and works offline after that; a poster across a border (say Minnesota
+and Wisconsin) uses both. A dropped download continues where it stopped. Under
+**Map data** you can also import any `.osm.pbf` file you downloaded yourself.
 
 Everything is cached in `~/Library/Caches/ArtMapper` on macOS.
 

@@ -83,8 +83,8 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
   under it. Map scale is shown as "1 cm = X m".
 
 ### 2. Data
-- OpenStreetMap vector data for the canvas area, from a downloaded regional extract
-  when one covers it, otherwise from the Overpass API. Both are cached on disk.
+- OpenStreetMap vector data for the canvas area, from downloaded regional extracts
+  (see below). The Overpass API was used at first and has been removed.
 - Layers:
   - water areas (lakes, river polygons such as the Mississippi)
   - waterways (streams, canals as lines)
@@ -101,20 +101,20 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
 - **Detail reduction:** shapes are simplified (Douglas–Peucker) with a tolerance tied
   to the poster scale, tiny polygons are dropped, and minor road classes are hidden
   automatically when the scale is very small.
-- Downloads use 0.1° tiles on a global grid (about 11 × 8 km at the Twin Cities),
-  two at a time. A dense downtown tile is about 23 MB and takes over a minute on
-  Overpass, so a whole new metro area takes several minutes the first time; tiles
-  are cached on disk after that.
-- **Regional extracts (preferred).** The "Map data" panel offers the Geofabrik
-  region(s) that cover the poster, e.g. Minnesota (about 290 MB) or Sweden (about
-  1.1 GB). The `.osm.pbf` file is downloaded once, imported with `osmpbf` into the
-  same 0.1° tiles in a compact delta-coded format, and then deleted. Any `.osm.pbf`
-  file (BBBike, etc.) can be imported too. A tile is read from an extract only when
-  it lies wholly inside the extract's outline, so posters across a border can mix
-  two regions, or a region and Overpass.
-  - Why: Overpass is a shared, rate-limited service; it was slow (over a minute per
-    city tile) and at one point refused connections. Geofabrik is made for large
-    one-off downloads, and the extract draws the same features.
+- Data is stored and loaded in 0.1° tiles on a global grid (about 11 × 8 km at the
+  Twin Cities), so nearby posters share tiles.
+- **Regional extracts.** Above the Preview button the app offers the Geofabrik
+  region(s) the poster still needs, e.g. Minnesota (about 290 MB) or Sweden (about
+  1.1 GB); Preview stays off until they are downloaded. The `.osm.pbf` file is
+  downloaded once (continuing where it stopped if the connection drops), imported
+  with `osmpbf` into the 0.1° tiles (zstd-compressed), and then deleted. Any
+  `.osm.pbf` file (BBBike, etc.) can be imported too. A tile is read from every
+  downloaded region that reaches into it, so a poster across a border (Minnesota
+  and Wisconsin) combines both; ways crossing the border are kept once.
+  - Why not Overpass: it is a shared, rate-limited service; it was slow (over a
+    minute per city tile), refused connections at times and rate-limited us.
+    Geofabrik is made for large one-off downloads, and the extract draws the same
+    features.
 
 ### 3. Compose and render
 - One scene model in mm on paper, rendered by:
@@ -144,7 +144,7 @@ This becomes the **"Classic"** preset and the default style. Consequences for th
    coordinate entry.
 2. **M1 – Canvas:** paper size presets, fixed frame over the map, scale readout,
    caption area.
-3. **M2 – Vector data:** Overpass download and cache, sorting into layers, joining
+3. **M2 – Vector data:** download and cache (Overpass at first, now regional extracts), sorting into layers, joining
    multipolygons, clipping to the canvas, simplification, plain preview.
 4. **M3 – Styling:** layer panel with toggles and colours, right-click toggles,
    presets, save and load project files.

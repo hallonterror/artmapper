@@ -3,11 +3,11 @@
 pub mod geofabrik;
 pub mod local;
 pub mod multipolygon;
-pub mod overpass;
 pub mod pbf;
+pub mod tile;
 pub mod tilefile;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -192,9 +192,11 @@ impl TryFrom<String> for Layer {
     }
 }
 
-pub type Tags = HashMap<String, String>;
+#[cfg(test)]
+pub type Tags = std::collections::HashMap<String, String>;
 
 /// Decides which layer an element belongs to, or `None` to skip it.
+#[cfg(test)]
 pub fn classify(tags: &Tags) -> Option<Layer> {
     classify_with(|key| tags.get(key).map(String::as_str))
 }

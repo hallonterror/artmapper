@@ -1,12 +1,12 @@
 use crate::autofill::AutoFill;
 use crate::canvas::{PAPER_PRESETS, PosterCanvas};
-use crate::data_ui::MapDataPanel;
+use crate::data_ui::{MapDataPanel, Needs};
 use crate::export_ui::ExportPanel;
 use crate::finish::Finish;
 use crate::finish_ui;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
-use crate::osm::overpass::tiles_covering;
+use crate::osm::tile::tiles_covering;
 use crate::overlay;
 use crate::project::{self, Project};
 use crate::style::Style;
@@ -111,7 +111,7 @@ impl ArtMapperApp {
             canvas: PosterCanvas::new(START.0, START.1),
             mode: Mode::Place,
             style: Style::classic(),
-            tile_store: TileStore::new(cache_dir(), USER_AGENT),
+            tile_store: TileStore::new(cache_dir()),
             tile_status: None,
             preview: PreviewRenderer::default(),
             view_pixels_per_meter: None,
@@ -514,12 +514,20 @@ impl ArtMapperApp {
         }
     }
 
-    fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>) {
+    fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>, needs: &Needs) {
         ui.add_space(8.0);
+        self.data_panel.downloads_ui(ui, needs);
         match self.mode {
             Mode::Place => {
-                if ui_kit::primary_button(ui, true, "Preview poster")
-                    .on_hover_text("Download map data for the frame and draw the poster")
+                let ready = needs.is_ready();
+                let button = if ready {
+                    ui_kit::primary_button(ui, true, "Preview poster")
+                } else {
+                    ui_kit::wide_button(ui, false, "Preview poster")
+                };
+                if button
+                    .on_hover_text("Draw the poster from the downloaded map data")
+                    .on_disabled_hover_text("Download the map data for this area first")
                     .clicked()
                 {
                     self.tile_store.retry();
@@ -546,12 +554,7 @@ impl ArtMapperApp {
             Some(TileStatus::Loading { done, total }) => {
                 ui.add(
                     egui::ProgressBar::new(*done as f32 / (*total).max(1) as f32)
-                        .text(format!("Map data: {done} of {total} tiles")),
-                );
-                ui_kit::hint(
-                    ui,
-                    "Areas load once and are cached. From Overpass a new city can take \
-                     minutes; a downloaded region (see Map data) loads at once.",
+                        .text(format!("Reading map data: {done} of {total} tiles")),
                 );
             }
             Some(TileStatus::Failed) => {
@@ -561,10 +564,6 @@ impl ArtMapperApp {
                 if ui_kit::wide_button(ui, true, "Try again").clicked() {
                     self.tile_store.retry();
                 }
-                ui_kit::hint(
-                    ui,
-                    "Or download the region under Map data and draw from that.",
-                );
             }
             _ => {}
         }
@@ -656,6 +655,12 @@ impl eframe::App for ArtMapperApp {
             self.tile_status = None;
         }
         let status = self.tile_status.clone();
+        let needs = {
+            let b = self.canvas.bounds();
+            let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+            self.data_panel
+                .needs(ui.ctx(), &mut self.tile_store, &tiles)
+        };
 
         egui::Panel::left("controls")
             .resizable(true)
@@ -672,7 +677,7 @@ impl eframe::App for ArtMapperApp {
                         ui.add_enabled_ui(self.mode == Mode::Place, |ui| self.search_ui(ui));
                     });
                     ui_kit::section(ui, "Poster", |ui| self.canvas_ui(ui));
-                    self.mode_ui(ui, status.as_ref());
+                    self.mode_ui(ui, status.as_ref(), &needs);
                     ui_kit::section(ui, "Style", |ui| style_ui(ui, &mut self.style));
                     ui_kit::section(ui, "Caption", |ui| {
                         finish_ui::caption_ui(ui, &mut self.canvas, &mut self.finish);
@@ -697,9 +702,7 @@ impl eframe::App for ArtMapperApp {
                         );
                     });
                     ui_kit::section(ui, "Map data", |ui| {
-                        let b = self.canvas.bounds();
-                        let tiles = tiles_covering(b.south, b.west, b.north, b.east);
-                        self.data_panel.ui(ui, &mut self.tile_store, &tiles);
+                        self.data_panel.ui(ui, &self.tile_store, &needs);
                     });
                     ui.add_space(12.0);
                 });

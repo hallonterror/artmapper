@@ -1,7 +1,7 @@
 //! Map data imported from downloaded OpenStreetMap extracts.
 //!
 //! Each imported region is a folder of tile files (see [`super::tilefile`])
-//! on the same grid as the Overpass downloads, plus `shared.bin` for large
+//! on the global tile grid (see [`super::tile`]), plus `shared.bin` for large
 //! features such as big lakes that span many tiles, and `manifest.json`
 //! describing the area the extract covers.
 
@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use super::overpass::TileKey;
+use super::tile::TileKey;
 use super::{Feature, Geometry, tilefile};
 
 const MANIFEST_VERSION: u32 = 1;
@@ -55,23 +55,6 @@ impl Coverage {
             }
         }
         inside
-    }
-
-    /// Whether the whole tile lies inside, judged by its corners and centre.
-    pub fn covers(&self, tile: TileKey) -> bool {
-        let (s, w, n, e) = tile.bbox();
-        // Pull the test points in a hair so a tile whose edge lies exactly on
-        // the region's edge still counts.
-        let inset = 1e-6;
-        [
-            (s + inset, w + inset),
-            (s + inset, e - inset),
-            (n - inset, w + inset),
-            (n - inset, e - inset),
-            ((s + n) / 2.0, (w + e) / 2.0),
-        ]
-        .into_iter()
-        .all(|(lat, lon)| self.contains(lat, lon))
     }
 }
 
@@ -128,6 +111,15 @@ impl Region {
             manifest,
             shared: OnceLock::new(),
         })
+    }
+
+    /// Whether the region has data for the tile: a tile file, or part of
+    /// its area inside the region.
+    pub fn touches(&self, tile: TileKey) -> bool {
+        self.manifest.tiles.binary_search(&tile).is_ok()
+            || tile
+                .sample_points()
+                .any(|(lat, lon)| self.manifest.coverage.contains(lat, lon))
     }
 
     /// Features of one tile: its own file plus the large shared features
@@ -216,20 +208,5 @@ mod tests {
         ]);
         assert!(!coverage.contains(45.0, -93.0));
         assert!(coverage.contains(44.2, -93.0));
-    }
-
-    #[test]
-    fn tiles_are_covered_only_when_fully_inside() {
-        let coverage = Coverage::from_bounds(44.9, -93.3, 45.0, -93.2);
-        let inside = TileKey {
-            lat_index: 449,
-            lon_index: -933,
-        };
-        assert!(coverage.covers(inside));
-        let partly = TileKey {
-            lat_index: 449,
-            lon_index: -932,
-        };
-        assert!(!coverage.covers(partly));
     }
 }

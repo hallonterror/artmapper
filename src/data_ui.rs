@@ -2,7 +2,7 @@
 //! or imports an `.osm.pbf` file the user already has, on a background
 //! thread.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -15,8 +15,8 @@ use crate::ui_kit;
 use crate::loader::TileStore;
 use crate::osm::geofabrik::{self, GeoRegion, Index};
 use crate::osm::local::{self, Coverage};
-use crate::osm::overpass::TileKey;
 use crate::osm::pbf;
+use crate::osm::tile::TileKey;
 
 /// Above this many tiles (a poster of a whole state or country) the
 /// coverage check would stall the window, so it is skipped.
@@ -44,12 +44,32 @@ struct Job {
     finished: bool,
 }
 
+/// What the poster area needs before it can be drawn.
+pub enum Needs {
+    /// Everything is downloaded.
+    Ready,
+    /// These regions are missing.
+    Regions(Vec<GeoRegion>),
+    /// Waiting for Geofabrik's list of regions.
+    LookingUp,
+    IndexFailed(String),
+    /// Too many tiles to check; draw what is there.
+    TooLarge,
+}
+
+impl Needs {
+    /// Whether the poster can be previewed.
+    pub fn is_ready(&self) -> bool {
+        matches!(self, Needs::Ready | Needs::TooLarge)
+    }
+}
+
 pub struct MapDataPanel {
     cache_dir: PathBuf,
     user_agent: &'static str,
     index: IndexState,
-    /// Region to download for each tile outside the imported regions.
-    region_for_tile: HashMap<TileKey, Option<usize>>,
+    /// Regions to download for each tile not fully downloaded.
+    regions_for_tile: HashMap<TileKey, Vec<usize>>,
     /// Download sizes by region id, `None` while asking or unknown.
     sizes: Arc<Mutex<HashMap<String, Option<u64>>>>,
     job: Option<Job>,
@@ -61,7 +81,7 @@ impl MapDataPanel {
             cache_dir,
             user_agent,
             index: IndexState::NotLoaded,
-            region_for_tile: HashMap::new(),
+            regions_for_tile: HashMap::new(),
             sizes: Arc::default(),
             job: None,
         }
@@ -71,127 +91,150 @@ impl MapDataPanel {
         self.job.as_ref().is_some_and(|job| !job.finished)
     }
 
-    /// Shows the panel for the poster area covered by `tiles`.
-    pub fn ui(&mut self, ui: &mut egui::Ui, store: &mut TileStore, tiles: &[TileKey]) {
+    /// What the poster area covered by `tiles` still needs downloaded.
+    pub fn needs(
+        &mut self,
+        ctx: &egui::Context,
+        store: &mut TileStore,
+        tiles: &[TileKey],
+    ) -> Needs {
         self.poll(store);
-
-        let regions = store.regions();
-        if regions.is_empty() {
-            ui_kit::hint(
-                ui,
-                "No downloaded regions yet. Map data comes from Overpass, tile by tile.",
-            );
-        } else {
-            let names: Vec<&str> = regions.iter().map(|r| r.manifest.name.as_str()).collect();
-            ui_kit::row(ui, "Downloaded", |ui| {
-                ui.label(names.join(", "));
-            });
-        }
-
-        let missing: Vec<TileKey> = if tiles.len() > MAX_CHECKED_TILES {
-            Vec::new()
-        } else {
-            tiles
-                .iter()
-                .copied()
-                .filter(|t| !store.is_local(*t))
-                .collect()
-        };
         if tiles.len() > MAX_CHECKED_TILES {
-            ui_kit::hint(ui, "Zoom in to see which regions the poster needs.");
-        } else if missing.is_empty() {
-            ui_kit::hint(ui, "The poster area is covered by downloaded data.");
-        } else {
-            self.suggestions_ui(ui, &missing);
+            return Needs::TooLarge;
         }
-
-        ui.add_enabled_ui(!self.is_busy(), |ui| {
-            if ui_kit::wide_button(ui, true, "Use a file you downloaded…")
-                .on_hover_text("Import an .osm.pbf extract, e.g. from Geofabrik or BBBike")
-                .clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("OpenStreetMap extract", &["pbf"])
-                    .pick_file()
-            {
-                self.start_file_import(path, ui.ctx());
-            }
-        });
-
-        self.job_ui(ui);
-        ui_kit::hint(
-            ui,
-            "Data © OpenStreetMap contributors. Extracts by Geofabrik.",
-        );
-    }
-
-    fn suggestions_ui(&mut self, ui: &mut egui::Ui, missing: &[TileKey]) {
+        let uncovered: Vec<_> = tiles
+            .iter()
+            .map(|&t| (t, store.uncovered_points(t)))
+            .filter(|(_, points)| !points.is_empty())
+            .collect();
+        if uncovered.is_empty() {
+            return Needs::Ready;
+        }
         let index = match &mut self.index {
             IndexState::NotLoaded => {
                 let (tx, rx) = channel();
                 let (cache_dir, user_agent) = (self.cache_dir.clone(), self.user_agent);
-                let ctx = ui.ctx().clone();
+                let ctx = ctx.clone();
                 std::thread::spawn(move || {
                     let _ = tx.send(Index::load(&cache_dir, user_agent));
                     ctx.request_repaint();
                 });
                 self.index = IndexState::Loading(rx);
-                return;
+                return Needs::LookingUp;
             }
             IndexState::Loading(rx) => {
                 match rx.try_recv() {
                     Ok(Ok(index)) => self.index = IndexState::Ready(Arc::new(index)),
                     Ok(Err(err)) => self.index = IndexState::Failed(err),
-                    Err(_) => {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Looking up regions…");
-                        });
-                    }
+                    Err(_) => {}
                 }
-                return;
+                return Needs::LookingUp;
             }
-            IndexState::Failed(err) => {
-                ui.colored_label(ui.visuals().error_fg_color, err.as_str());
-                if ui.button("Try again").clicked() {
-                    self.index = IndexState::NotLoaded;
-                }
-                return;
-            }
+            IndexState::Failed(err) => return Needs::IndexFailed(err.clone()),
             IndexState::Ready(index) => Arc::clone(index),
         };
 
-        // Regions needed for the poster, with how many tiles each covers.
-        let mut needed: BTreeMap<usize, usize> = BTreeMap::new();
-        for tile in missing {
-            let found = self.region_for_tile.entry(*tile).or_insert_with(|| {
-                let (s, w, n, e) = tile.bbox();
-                let found = index.find((s + n) / 2.0, (w + e) / 2.0)?;
-                index.regions.iter().position(|r| r == found)
+        // The smallest region around each point no download covers yet.
+        // Points outside every region (open sea) need nothing.
+        let mut needed = BTreeSet::new();
+        for (tile, points) in uncovered {
+            let regions = self.regions_for_tile.entry(tile).or_insert_with(|| {
+                let mut found: Vec<usize> = points
+                    .iter()
+                    .filter_map(|&(lat, lon)| index.find(lat, lon))
+                    .filter_map(|r| index.regions.iter().position(|x| x == r))
+                    .collect();
+                found.sort_unstable();
+                found.dedup();
+                found
             });
-            if let Some(i) = found {
-                *needed.entry(*i).or_default() += 1;
-            }
+            needed.extend(regions.iter().copied());
         }
         if needed.is_empty() {
-            ui_kit::hint(ui, "No downloadable region covers this area.");
-            return;
+            Needs::Ready
+        } else {
+            Needs::Regions(
+                needed
+                    .into_iter()
+                    .map(|i| index.regions[i].clone())
+                    .collect(),
+            )
         }
+    }
 
-        ui_kit::hint(ui, "Download the region once to draw posters offline:");
-        for &i in needed.keys() {
-            let region = &index.regions[i];
-            let size = self.size_of(region, ui.ctx());
-            let label = match size {
-                Some(bytes) => format!("Download {} ({})", region.name, format_size(bytes)),
-                None => format!("Download {}", region.name),
-            };
-            if ui_kit::wide_button(ui, !self.is_busy(), &label)
-                .on_hover_text("Daily extract from download.geofabrik.de")
-                .clicked()
-            {
-                self.start_download(region.clone(), ui.ctx());
+    /// Download buttons for what the poster needs, and the progress of a
+    /// download or import.
+    pub fn downloads_ui(&mut self, ui: &mut egui::Ui, needs: &Needs) {
+        match needs {
+            Needs::Regions(regions) if !self.is_busy() => {
+                ui_kit::hint(
+                    ui,
+                    "The poster needs map data for this area. Download it once; \
+                     after that every poster here draws offline.",
+                );
+                for region in regions {
+                    let label = match self.size_of(region, ui.ctx()) {
+                        Some(bytes) => {
+                            format!("Download {} ({})", region.name, format_size(bytes))
+                        }
+                        None => format!("Download {}", region.name),
+                    };
+                    if ui_kit::primary_button(ui, true, &label)
+                        .on_hover_text("Daily extract from download.geofabrik.de")
+                        .clicked()
+                    {
+                        self.start_download(region.clone(), ui.ctx());
+                    }
+                }
             }
+            Needs::LookingUp => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui_kit::hint(ui, "Checking which map data the poster needs…");
+                });
+            }
+            Needs::IndexFailed(err) => {
+                ui.colored_label(ui.visuals().error_fg_color, err.as_str());
+                if ui_kit::wide_button(ui, true, "Try again").clicked() {
+                    self.index = IndexState::NotLoaded;
+                }
+            }
+            _ => {}
         }
+        self.job_ui(ui);
+    }
+
+    /// The "Map data" section: what is downloaded, and importing a file.
+    pub fn ui(&mut self, ui: &mut egui::Ui, store: &TileStore, needs: &Needs) {
+        let regions = store.regions();
+        if regions.is_empty() {
+            ui_kit::hint(ui, "No map data downloaded yet.");
+        } else {
+            let names: Vec<&str> = regions.iter().map(|r| r.manifest.name.as_str()).collect();
+            ui_kit::row(ui, "Downloaded", |ui| {
+                ui.add(egui::Label::new(names.join(", ")).wrap());
+            });
+        }
+        match needs {
+            Needs::Ready => ui_kit::hint(ui, "The poster area is covered."),
+            Needs::TooLarge => {
+                ui_kit::hint(ui, "Zoom in to see which regions the poster needs.");
+            }
+            _ => {}
+        }
+        if ui_kit::wide_button(ui, !self.is_busy(), "Use a file you downloaded…")
+            .on_hover_text("Import an .osm.pbf extract, e.g. from Geofabrik or BBBike")
+            .clicked()
+            && let Some(path) = rfd::FileDialog::new()
+                .add_filter("OpenStreetMap extract", &["pbf"])
+                .pick_file()
+        {
+            self.start_file_import(path, ui.ctx());
+        }
+        ui_kit::hint(
+            ui,
+            "Data © OpenStreetMap contributors. Extracts by Geofabrik.",
+        );
     }
 
     /// Size of a region's extract, asked for in the background once.
@@ -318,7 +361,7 @@ impl MapDataPanel {
             job.finished = true;
             if matches!(state, JobState::Done(_)) {
                 store.reload_regions();
-                self.region_for_tile.clear();
+                self.regions_for_tile.clear();
             }
         }
     }
@@ -406,6 +449,43 @@ pub fn format_size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With Minnesota downloaded (and Wisconsin not), Minneapolis is ready
+    /// and a tile across the St. Croix River asks for Wisconsin only:
+    /// `cargo test -- --ignored border_tiles`.
+    #[test]
+    #[ignore = "needs the imported Minnesota region and the Geofabrik index"]
+    fn border_tiles_ask_for_the_neighbour() {
+        let ctx = egui::Context::default();
+        let cache = crate::app::cache_dir();
+        let mut store = TileStore::new(cache.clone());
+        let mut panel = MapDataPanel::new(cache, crate::app::USER_AGENT);
+        let downtown = TileKey {
+            lat_index: 449,
+            lon_index: -933,
+        };
+        assert!(matches!(
+            panel.needs(&ctx, &mut store, &[downtown]),
+            Needs::Ready
+        ));
+        let st_croix = TileKey {
+            lat_index: 447,
+            lon_index: -928,
+        };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            match panel.needs(&ctx, &mut store, &[st_croix]) {
+                Needs::Regions(regions) => {
+                    let names: Vec<&str> = regions.iter().map(|r| r.name.as_str()).collect();
+                    assert_eq!(names, ["Wisconsin"]);
+                    break;
+                }
+                Needs::LookingUp => std::thread::sleep(std::time::Duration::from_millis(50)),
+                _ => panic!("expected regions to download"),
+            }
+            assert!(std::time::Instant::now() < deadline);
+        }
+    }
 
     #[test]
     fn names_and_sizes_read_well() {

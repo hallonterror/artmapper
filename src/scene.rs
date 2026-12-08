@@ -102,17 +102,6 @@ impl Scene {
         self.decor = decor;
         self
     }
-
-    #[cfg(test)]
-    pub fn point_count(&self) -> usize {
-        self.layers
-            .values()
-            .map(|l| {
-                l.lines.iter().map(Vec::len).sum::<usize>()
-                    + l.areas.iter().flatten().map(Vec::len).sum::<usize>()
-            })
-            .sum()
-    }
 }
 
 #[cfg(test)]

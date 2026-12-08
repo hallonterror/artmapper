@@ -489,39 +489,4 @@ mod tests {
             diffs.len()
         );
     }
-
-    /// Renders the tile cached by `downloads_a_real_tile` to a PNG given in
-    /// `ARTMAPPER_PNG`: `cargo test --release -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "needs the cached tile from downloads_a_real_tile"]
-    fn renders_a_real_tile() {
-        use crate::osm::overpass::{TileKey, load_tile};
-        let dir = std::env::temp_dir().join("artmapper-test-cache");
-        let tile = TileKey {
-            lat_index: 449,
-            lon_index: -933,
-        };
-        let features = load_tile(&dir, tile, crate::app::USER_AGENT).unwrap();
-        let data = MapData::merge([features.as_slice()]);
-
-        let mut canvas = PosterCanvas::new(44.95, -93.25);
-        (canvas.width_mm, canvas.height_mm) = (300.0, 400.0);
-        canvas.meters_per_mm = 25.0; // 7.5 × 10 km, inside the tile
-
-        let start = std::time::Instant::now();
-        let scene = Scene::build(&data, &canvas);
-        let built = start.elapsed();
-        let pixmap = render(&scene, &Style::classic(), 6.0).unwrap();
-        println!(
-            "{} points; build {:?}, render {:?} at {}×{}",
-            scene.point_count(),
-            built,
-            start.elapsed() - built,
-            pixmap.width(),
-            pixmap.height()
-        );
-        if let Ok(path) = std::env::var("ARTMAPPER_PNG") {
-            pixmap.save_png(path).unwrap();
-        }
-    }
 }

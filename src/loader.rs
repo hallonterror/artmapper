@@ -1,6 +1,5 @@
-//! Background loading of map tiles (from imported extracts, the disk cache
-//! or Overpass) and rendering of the preview image, so the window never
-//! freezes.
+//! Background loading of map tiles from the downloaded regions, and
+//! rendering of the preview image, so the window never freezes.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -11,14 +10,14 @@ use eframe::egui;
 
 use crate::canvas::PosterCanvas;
 use crate::osm::local::{self, Region};
-use crate::osm::overpass::{self, TileKey};
+use crate::osm::tile::TileKey;
 use crate::osm::{Feature, MapData};
 use crate::render;
 use crate::scene::Scene;
 use crate::style::Style;
 
-/// Overpass allows a couple of concurrent requests per client.
-const DOWNLOAD_WORKERS: usize = 2;
+/// Threads reading and decoding tile files.
+const LOAD_WORKERS: usize = 4;
 
 enum TileEvent {
     Loaded(TileKey, Arc<Vec<Feature>>),
@@ -32,25 +31,26 @@ struct Queue {
     in_flight: HashSet<TileKey>,
 }
 
-/// Keeps loaded tiles in memory and fetches missing ones in the background.
+/// Keeps loaded tiles in memory and reads missing ones in the background.
 ///
-/// A fixed pool of download threads works through a queue that is replaced
-/// whenever the wanted area changes. Downloads already running always finish
-/// and are kept, so moving back and forth never wastes work or sends more
-/// than [`DOWNLOAD_WORKERS`] requests at once.
+/// A fixed pool of threads works through a queue that is replaced whenever
+/// the wanted area changes. Tiles already being read always finish and are
+/// kept, so moving back and forth never wastes work.
+///
+/// A tile is read from every downloaded region that reaches into it, so a
+/// tile on a border (Minnesota and Wisconsin) combines both.
 pub struct TileStore {
     cache_dir: PathBuf,
-    user_agent: &'static str,
     tiles: HashMap<TileKey, Arc<Vec<Feature>>>,
     failed: HashMap<TileKey, String>,
     queue: Arc<(Mutex<Queue>, Condvar)>,
     tx: Sender<TileEvent>,
     rx: Receiver<TileEvent>,
     workers_started: bool,
-    /// Imported extracts, shared with the download threads.
+    /// Imported extracts, shared with the loading threads.
     regions: Arc<RwLock<Vec<Arc<Region>>>>,
-    /// Whether a tile is inside an imported region, remembered per tile.
-    local: HashMap<TileKey, bool>,
+    /// Points of each tile that no downloaded region covers, remembered.
+    uncovered: HashMap<TileKey, Arc<Vec<(f64, f64)>>>,
     /// Merged data for the last requested tile set.
     merged: Option<(Vec<TileKey>, Arc<MapData>)>,
 }
@@ -63,10 +63,9 @@ pub enum TileStatus {
 }
 
 impl TileStore {
-    pub fn new(cache_dir: PathBuf, user_agent: &'static str) -> Self {
+    pub fn new(cache_dir: PathBuf) -> Self {
         let (tx, rx) = channel();
         Self {
-            user_agent,
             tiles: HashMap::new(),
             failed: HashMap::new(),
             queue: Arc::default(),
@@ -74,7 +73,7 @@ impl TileStore {
             rx,
             workers_started: false,
             regions: Arc::new(RwLock::new(local::open_regions(&cache_dir))),
-            local: HashMap::new(),
+            uncovered: HashMap::new(),
             merged: None,
             cache_dir,
         }
@@ -93,16 +92,34 @@ impl TileStore {
     pub fn reload_regions(&mut self) {
         *self.regions.write().unwrap_or_else(|e| e.into_inner()) =
             local::open_regions(&self.cache_dir);
-        self.local.clear();
+        self.uncovered.clear();
+        self.tiles.clear();
+        self.merged = None;
         self.retry();
     }
 
-    /// Whether the tile can be loaded from an imported region.
-    pub fn is_local(&mut self, tile: TileKey) -> bool {
+    /// Points of the tile (from [`TileKey::sample_points`]) that no
+    /// downloaded region covers. Empty when the tile is fully downloaded.
+    pub fn uncovered_points(&mut self, tile: TileKey) -> Arc<Vec<(f64, f64)>> {
         let regions = &self.regions;
-        *self.local.entry(tile).or_insert_with(|| {
-            find_region(&regions.read().unwrap_or_else(|e| e.into_inner()), tile).is_some()
-        })
+        Arc::clone(self.uncovered.entry(tile).or_insert_with(|| {
+            let regions = regions.read().unwrap_or_else(|e| e.into_inner());
+            Arc::new(
+                tile.sample_points()
+                    .filter(|&(lat, lon)| {
+                        !regions
+                            .iter()
+                            .any(|r| r.manifest.coverage.contains(lat, lon))
+                    })
+                    .collect(),
+            )
+        }))
+    }
+
+    /// Whether the downloaded regions cover the whole tile.
+    #[cfg(test)]
+    pub fn is_local(&mut self, tile: TileKey) -> bool {
+        self.uncovered_points(tile).is_empty()
     }
 
     /// Returns the data for `wanted`, queueing downloads for missing tiles.
@@ -174,16 +191,14 @@ impl TileStore {
             return;
         }
         self.workers_started = true;
-        for _ in 0..DOWNLOAD_WORKERS {
+        for _ in 0..LOAD_WORKERS {
             let queue = Arc::clone(&self.queue);
             let tx = self.tx.clone();
             let source = Source {
-                cache_dir: self.cache_dir.clone(),
-                user_agent: self.user_agent,
                 regions: Arc::clone(&self.regions),
             };
             let ctx = ctx.clone();
-            std::thread::spawn(move || download_worker(&queue, &tx, &source, &ctx));
+            std::thread::spawn(move || load_worker(&queue, &tx, &source, &ctx));
         }
     }
 
@@ -201,35 +216,29 @@ impl TileStore {
     }
 }
 
-fn find_region(regions: &[Arc<Region>], tile: TileKey) -> Option<Arc<Region>> {
-    regions
-        .iter()
-        .find(|r| r.manifest.coverage.covers(tile))
-        .cloned()
-}
-
-/// Where the download threads get tiles from.
+/// Where the loading threads get tiles from.
 struct Source {
-    cache_dir: PathBuf,
-    user_agent: &'static str,
     regions: Arc<RwLock<Vec<Arc<Region>>>>,
 }
 
 impl Source {
-    /// From an imported region when one covers the tile, else Overpass.
+    /// The tile's features from every region that reaches into it. Ways
+    /// across a border are in both regions; merging keeps one copy.
     fn load(&self, tile: TileKey) -> Result<Vec<Feature>, String> {
-        let region = find_region(
-            &self.regions.read().unwrap_or_else(|e| e.into_inner()),
-            tile,
-        );
-        match region {
-            Some(region) => region.load_tile(tile),
-            None => overpass::load_tile(&self.cache_dir, tile, self.user_agent),
+        let regions = self
+            .regions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut features = Vec::new();
+        for region in regions.iter().filter(|r| r.touches(tile)) {
+            features.extend(region.load_tile(tile)?);
         }
+        Ok(features)
     }
 }
 
-fn download_worker(
+fn load_worker(
     queue: &(Mutex<Queue>, Condvar),
     tx: &Sender<TileEvent>,
     source: &Source,
@@ -325,18 +334,15 @@ impl PreviewRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::osm::overpass::tiles_covering;
+    use crate::osm::tile::tiles_covering;
 
-    /// Runs the UI's loading and preview path headless, using the tile cached
-    /// by `downloads_a_real_tile`: `cargo test -- --ignored`.
+    /// Runs the UI's loading and preview path headless, from the imported
+    /// Minnesota region: `cargo test -- --ignored loads_tiles`.
     #[test]
-    #[ignore = "needs the cached tile from downloads_a_real_tile"]
+    #[ignore = "needs the imported Minnesota region"]
     fn loads_tiles_and_renders_a_preview() {
         let ctx = egui::Context::default();
-        let mut store = TileStore::new(
-            std::env::temp_dir().join("artmapper-test-cache"),
-            crate::app::USER_AGENT,
-        );
+        let mut store = TileStore::new(crate::app::cache_dir());
         let mut canvas = PosterCanvas::new(44.95, -93.25);
         (canvas.width_mm, canvas.height_mm) = (300.0, 400.0);
         canvas.meters_per_mm = 25.0;
@@ -410,7 +416,7 @@ mod tests {
         let _ = std::fs::remove_file(&pbf_path);
 
         let ctx = egui::Context::default();
-        let mut store = TileStore::new(cache, ua);
+        let mut store = TileStore::new(cache);
         let mut canvas = PosterCanvas::new(44.9778, -93.2650);
         canvas.meters_per_mm = 25.0;
         let b = canvas.bounds();

@@ -137,12 +137,12 @@ pub(crate) mod tests {
         use crate::canvas::CaptionPlacement;
         use crate::finish::{BackdropShape, Finish, decorations};
         use crate::loader::{TileStatus, TileStore};
-        use crate::osm::overpass::tiles_covering;
+        use crate::osm::tile::tiles_covering;
 
         let dir: std::path::PathBuf =
             std::env::var("ARTMAPPER_EXPORT_DIR").map_or_else(|_| std::env::temp_dir(), Into::into);
         let ctx = eframe::egui::Context::default();
-        let mut store = TileStore::new(crate::app::cache_dir(), crate::app::USER_AGENT);
+        let mut store = TileStore::new(crate::app::cache_dir());
         let mut canvas = PosterCanvas::new(44.9778, -93.2650);
         canvas.meters_per_mm = 25.0;
         let b = canvas.bounds();
