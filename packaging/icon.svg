@@ -1,42 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- ArtMapper's icon: a small Classic poster. A highway and a main road
-       cross a river over a thin street grid, and the double border frames
-       it. The tile follows Apple's icon grid (824 on 1024, corner radius
-       185); the Windows icon is cut to the poster. -->
+  <!-- ArtMapper's icon: a small Classic poster. A highway meets a main road
+       in an interchange with two loops, over a grid of city blocks, with a
+       lake in the opposite corner. The thick and thin border follows the
+       tile, which uses Apple's icon grid (824 on 1024, corner radius 185).
+       The Windows icon is cut to the tile. -->
   <defs>
     <clipPath id="map">
-      <rect x="196" y="196" width="632" height="632"/>
+      <rect x="166" y="166" width="692" height="692" rx="119"/>
     </clipPath>
     <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
       <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.22"/>
     </filter>
+    <!-- The interchange is centred on (590, 410). -->
+    <path id="highway" d="M 100 410 H 924"/>
+    <path id="mainroad" d="M 590 100 V 924"/>
+    <!-- Two loops, each a circle touching both roads: north-east of the
+         junction and south-west of it. -->
+    <path id="loops" d="M 690 410 A 100 100 0 1 0 590 310
+                        M 490 410 A 100 100 0 1 0 590 510"/>
   </defs>
 
   <rect x="100" y="100" width="824" height="824" rx="185" fill="#fff" filter="url(#shadow)"/>
 
   <g clip-path="url(#map)" fill="none" stroke-linecap="butt">
-    <!-- Local streets, thin and grey -->
+    <!-- City blocks: short blocks east-west, long blocks north-south -->
     <g stroke-width="6" stroke="#8c8c8c">
-      <path d="M 244 150 V 880 M 292 150 V 880 M 340 150 V 880 M 388 150 V 880 M 436 150 V 880
-               M 484 150 V 880 M 580 150 V 880 M 628 150 V 880 M 676 150 V 880 M 724 150 V 880 M 772 150 V 880"/>
-      <path d="M 150 236 H 880 M 150 284 H 880 M 150 332 H 880 M 150 380 H 880 M 150 428 H 880
-               M 150 476 H 880 M 150 524 H 880 M 150 572 H 880 M 150 620 H 880 M 150 668 H 880
-               M 150 716 H 880 M 150 764 H 880"/>
+      <path d="M 222 100 V 924 M 268 100 V 924 M 314 100 V 924 M 360 100 V 924 M 406 100 V 924 M 452 100 V 924 M 498 100 V 924 M 544 100 V 924 M 636 100 V 924 M 682 100 V 924 M 728 100 V 924 M 774 100 V 924 M 820 100 V 924"/>
+      <path d="M 100 226 H 924 M 100 318 H 924 M 100 502 H 924 M 100 594 H 924 M 100 686 H 924 M 100 778 H 924"/>
     </g>
-    <!-- The river: no streets on it, thin banks -->
-    <g>
-      <path id="river" d="M 330 150 C 360 300 470 380 600 450 C 720 515 760 640 740 880"
-            stroke="#1a1a1a" stroke-width="92"/>
-      <path d="M 330 150 C 360 300 470 380 600 450 C 720 515 760 640 740 880"
-            stroke="#fff" stroke-width="80"/>
+
+    <!-- Clear space along the big roads, as on a real map -->
+    <g stroke="#fff">
+      <use href="#highway" stroke-width="84"/>
+      <use href="#mainroad" stroke-width="56"/>
+      <use href="#loops" stroke-width="44"/>
     </g>
-    <!-- Main road, over its bridge -->
-    <path d="M 532 150 V 880" stroke="#1a1a1a" stroke-width="22"/>
-    <!-- Highway -->
-    <path d="M 150 690 C 360 660 560 600 880 560" stroke="#1a1a1a" stroke-width="46"/>
+    <!-- Nothing inside the loops -->
+    <g fill="#fff">
+      <circle cx="690" cy="310" r="100"/>
+      <circle cx="490" cy="510" r="100"/>
+    </g>
+
+    <!-- The lake, in the corner away from the interchange -->
+    <path d="M 100 560 C 250 575 360 660 395 760 C 420 830 430 880 440 924 L 100 924 Z"
+          fill="#fff" stroke="#1a1a1a" stroke-width="7"/>
+
+    <!-- Roads -->
+    <g stroke="#1a1a1a">
+      <use href="#loops" stroke-width="13"/>
+      <use href="#mainroad" stroke-width="24"/>
+      <use href="#highway" stroke-width="42"/>
+    </g>
   </g>
 
-  <!-- Thick and thin border, as on the Stockholm poster -->
-  <rect x="170" y="170" width="684" height="684" fill="none" stroke="#1a1a1a" stroke-width="18"/>
-  <rect x="193" y="193" width="638" height="638" fill="none" stroke="#1a1a1a" stroke-width="5"/>
+  <!-- Thick and thin border, following the tile -->
+  <rect x="140" y="140" width="744" height="744" rx="145" fill="none" stroke="#1a1a1a" stroke-width="18"/>
+  <rect x="163" y="163" width="698" height="698" rx="122" fill="none" stroke="#1a1a1a" stroke-width="5"/>
 </svg>

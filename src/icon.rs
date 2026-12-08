@@ -1,13 +1,13 @@
 //! Draws the app icon from `packaging/icon.svg`: the Mac picture with its
-//! padding and shadow, and a Windows `.ico` and window icon cut to the poster.
+//! padding and shadow, and a Windows `.ico` and window icon cut to the tile.
 //! `cargo test -- --ignored app_icon`
 
 use resvg::{tiny_skia, usvg};
 
 const SOURCE: &str = "packaging/icon.svg";
-/// The Windows icon is cut just outside the poster border, so the map
-/// fills the square, as Windows icons do.
-const WINDOWS_CROP: (f32, f32) = (160.0, 704.0);
+/// The Windows icon is cut to the tile, so the shadow and the padding
+/// Apple asks for are left out.
+const WINDOWS_CROP: (f32, f32) = (100.0, 824.0);
 /// Sizes Windows picks from, for lists, the taskbar and large tiles.
 const ICO_SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
