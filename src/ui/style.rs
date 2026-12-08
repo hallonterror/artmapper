@@ -123,30 +123,49 @@ pub fn layer_toggle_menu(ui: &mut egui::Ui, style: &mut Style) {
 
 /// A layer: its visibility and name on the left, its colours and line
 /// width lined up on the right.
-fn layer_row(ui: &mut egui::Ui, layer: Layer, style: &mut LayerStyle) {
+///
+/// The controls are laid out first, from the right, and the name gets what
+/// is left, shortened with "…" if need be. Laid out the other way round, a
+/// long name pushes the controls over itself in a narrow panel. Returns
+/// where the name and the controls went.
+fn layer_row(ui: &mut egui::Ui, layer: Layer, style: &mut LayerStyle) -> (egui::Rect, egui::Rect) {
     ui.horizontal(|ui| {
         ui.set_min_height(kit::ROW_HEIGHT);
-        ui.checkbox(&mut style.visible, layer.label());
-        if !style.visible {
-            return;
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if layer.is_area() {
-                if style.stroke.is_some() {
-                    width_value(ui, &mut style.width_mm);
+            // Narrow swatches, so the name keeps room in a narrow panel.
+            ui.spacing_mut().interact_size.x = SWATCH_WIDTH;
+            let start = ui.cursor().max.x;
+            if style.visible {
+                if layer.is_area() {
+                    if style.stroke.is_some() {
+                        width_value(ui, &mut style.width_mm);
+                    } else {
+                        // Keep the colour columns in place.
+                        ui.add_space(WIDTH_FIELD + ui.spacing().item_spacing.x);
+                    }
+                    optional_color(ui, "Outline", &mut style.stroke, Rgb::gray(40));
+                    optional_color(ui, "Fill", &mut style.fill, Rgb::gray(220));
                 } else {
-                    // Keep the colour columns in place.
-                    ui.add_space(WIDTH_FIELD + ui.spacing().item_spacing.x);
+                    width_value(ui, &mut style.width_mm);
+                    let color = style.stroke.get_or_insert(Rgb::gray(20));
+                    color_button(ui, color);
                 }
-                optional_color(ui, "Outline", &mut style.stroke, Rgb::gray(40));
-                optional_color(ui, "Fill", &mut style.fill, Rgb::gray(220));
-            } else {
-                width_value(ui, &mut style.width_mm);
-                let color = style.stroke.get_or_insert(Rgb::gray(20));
-                color_button(ui, color);
             }
-        });
-    });
+            let controls =
+                egui::Rect::from_x_y_ranges(ui.cursor().max.x..=start, ui.min_rect().y_range());
+            let name = ui
+                .with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    ui.checkbox(&mut style.visible, layer.label())
+                        .on_hover_text(layer.label())
+                        .rect
+                })
+                .inner;
+            (name, controls)
+        })
+        .inner
+    })
+    .inner
 }
 
 /// A colour swatch that can be turned off; hover says what it is.
@@ -176,6 +195,7 @@ fn color_button(ui: &mut egui::Ui, color: &mut Rgb) {
 }
 
 const WIDTH_FIELD: f32 = 62.0;
+const SWATCH_WIDTH: f32 = 28.0;
 
 fn width_value(ui: &mut egui::Ui, width_mm: &mut f32) {
     ui.add_sized(
@@ -187,4 +207,50 @@ fn width_value(ui: &mut egui::Ui, width_mm: &mut f32) {
             .suffix(" mm"),
     )
     .on_hover_text("Line width on paper");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A layer's name must never run under its colour controls, however
+    /// narrow the panel, with every control showing.
+    #[test]
+    fn layer_names_stay_clear_of_the_controls() {
+        let ctx = egui::Context::default();
+        crate::ui::kit::apply(&ctx);
+        let mut style = Preset::Classic.style();
+        for layer_style in style.layers.values_mut() {
+            layer_style.visible = true;
+            layer_style.fill.get_or_insert(Rgb::gray(200));
+            layer_style.stroke.get_or_insert(Rgb::gray(40));
+        }
+        // The narrowest panel (280) leaves about 240 for its contents.
+        for width in [240.0, 280.0, 360.0] {
+            let mut rows = Vec::new();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.allocate_ui(egui::vec2(width, 2000.0), |ui| {
+                    ui.set_max_width(width);
+                    for (layer, layer_style) in style.layers.iter_mut() {
+                        rows.push((*layer, layer_row(ui, *layer, layer_style)));
+                    }
+                });
+            });
+            output.textures_delta.clear();
+            for (layer, (name, controls)) in rows {
+                assert!(
+                    controls.left() >= 0.0,
+                    "{} at {width}: controls overflow",
+                    layer.label()
+                );
+                assert!(
+                    name.right() <= controls.left() + 0.5,
+                    "{} at {width}: name ends at {}, controls start at {}",
+                    layer.label(),
+                    name.right(),
+                    controls.left()
+                );
+            }
+        }
+    }
 }

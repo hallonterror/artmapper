@@ -689,7 +689,10 @@ impl eframe::App for ArtMapperApp {
 
         egui::Panel::left("controls")
             .resizable(true)
-            .default_size(300.0)
+            // Narrower than this, the layer rows no longer fit; at the
+            // default width every layer name shows in full.
+            .size_range(280.0..=640.0)
+            .default_size(340.0)
             .frame(
                 egui::Frame::new()
                     .fill(kit::PANEL)
