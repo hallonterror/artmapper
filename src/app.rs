@@ -23,6 +23,15 @@ use walkers::{
 const START: (f64, f64) = (44.9778, -93.2650);
 const START_ZOOM: f64 = 11.0;
 
+const SAVE: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::S);
+const SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
+    egui::Key::S,
+);
+const OPEN: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
+
 /// Sent with every request to OpenStreetMap services, as their usage policies require.
 pub const USER_AGENT: &str = concat!(
     "ArtMapper/",
@@ -58,6 +67,22 @@ pub struct ArtMapperApp {
     finish: Finish,
     frame_overlay: overlay::FrameOverlay,
     autofill: AutoFill,
+    /// The poster as last saved or opened (or as first shown), to tell
+    /// whether there are changes worth asking about before closing.
+    saved: Option<Project>,
+    frames: u64,
+    /// Waiting for an answer to "Save changes?" before doing this.
+    pending: Option<Pending>,
+    /// The person chose to close; let the next close request through.
+    allow_close: bool,
+    window_title: String,
+}
+
+/// What to do once unsaved changes are dealt with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Close,
+    Open,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +123,11 @@ impl ArtMapperApp {
             finish: Finish::default(),
             frame_overlay: overlay::FrameOverlay::default(),
             autofill: AutoFill::default(),
+            saved: None,
+            frames: 0,
+            pending: None,
+            allow_close: false,
+            window_title: String::new(),
         }
     }
 
@@ -237,19 +267,184 @@ impl ArtMapperApp {
             ui.label(egui::RichText::new("ArtMapper").font(ui_kit::semibold(15.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .button("Save…")
-                    .on_hover_text("Save the project")
+                    .button("Save")
+                    .on_hover_text(format!(
+                        "Save the project ({})\nSave as… ({})",
+                        ui.ctx().format_shortcut(&SAVE),
+                        ui.ctx().format_shortcut(&SAVE_AS)
+                    ))
                     .clicked()
                 {
-                    self.save_project();
+                    self.save_project(false);
                 }
-                if ui.button("Open…").on_hover_text("Open a project").clicked() {
-                    self.open_project();
+                if ui
+                    .button("Open…")
+                    .on_hover_text(format!(
+                        "Open a project ({})",
+                        ui.ctx().format_shortcut(&OPEN)
+                    ))
+                    .clicked()
+                {
+                    self.request_open();
                 }
             });
         });
-        if let Some(message) = &self.project_message {
-            ui.label(egui::RichText::new(message).size(11.0).color(ui_kit::FAINT));
+        // An error if the last open or save failed, else the file name.
+        let line = self.project_message.clone().or_else(|| {
+            let name = self.project_path.as_deref().and_then(file_name);
+            match (name, self.has_changes()) {
+                (Some(name), true) => Some(format!("{name} · edited")),
+                (Some(name), false) => Some(name),
+                (None, true) => Some("Not saved".into()),
+                (None, false) => None,
+            }
+        });
+        if let Some(line) = line {
+            ui.label(egui::RichText::new(line).size(11.0).color(ui_kit::FAINT));
+        }
+    }
+
+    fn current_project(&self) -> Project {
+        Project::new(self.canvas.clone(), self.style.clone(), self.finish.clone())
+    }
+
+    /// Whether the poster differs from the saved (or first shown) one.
+    fn has_changes(&self) -> bool {
+        self.saved
+            .as_ref()
+            .is_some_and(|saved| !saved.same_poster(&self.current_project()))
+    }
+
+    fn request_open(&mut self) {
+        if self.has_changes() {
+            self.pending = Some(Pending::Open);
+        } else {
+            self.open_project();
+        }
+    }
+
+    /// Asks whether to save changes before closing or opening another
+    /// project.
+    fn confirm_ui(&mut self, ctx: &egui::Context) {
+        let Some(pending) = self.pending else {
+            return;
+        };
+        let name = self
+            .project_path
+            .as_deref()
+            .and_then(file_name)
+            .map_or("this poster".to_owned(), |n| format!("“{n}”"));
+        let mut choice = None;
+        let modal = egui::Modal::new(egui::Id::unique("unsaved-changes")).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.label(
+                egui::RichText::new(format!("Save changes to {name}?"))
+                    .font(ui_kit::semibold(14.0)),
+            );
+            ui.add_space(2.0);
+            ui_kit::hint(
+                ui,
+                match pending {
+                    Pending::Close => "Your changes are lost if you close without saving.",
+                    Pending::Open => {
+                        "Your changes are lost if you open another project without saving."
+                    }
+                },
+            );
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let save = egui::Button::new(
+                        egui::RichText::new(if self.project_path.is_some() {
+                            "Save"
+                        } else {
+                            "Save…"
+                        })
+                        .font(ui_kit::semibold(12.5))
+                        .color(egui::Color32::from_gray(0x16)),
+                    )
+                    .fill(ui_kit::ACCENT)
+                    .min_size(egui::vec2(80.0, ui_kit::ROW_HEIGHT));
+                    if ui.add(save).clicked() {
+                        choice = Some(true);
+                    }
+                    let wide = egui::vec2(80.0, ui_kit::ROW_HEIGHT);
+                    if ui
+                        .add(egui::Button::new("Don't save").min_size(wide))
+                        .clicked()
+                    {
+                        choice = Some(false);
+                    }
+                    if ui.add(egui::Button::new("Cancel").min_size(wide)).clicked() {
+                        self.pending = None;
+                    }
+                });
+            });
+        });
+        if modal.should_close() && choice.is_none() {
+            self.pending = None;
+        }
+        let proceed = match choice {
+            // Staying put if the save dialog was cancelled.
+            Some(true) => self.save_project(false),
+            Some(false) => true,
+            None => false,
+        };
+        if proceed {
+            self.pending = None;
+            match pending {
+                Pending::Close => {
+                    self.allow_close = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Pending::Open => self.open_project(),
+            }
+        }
+    }
+
+    /// Keyboard shortcuts, the close button and the window title.
+    fn handle_window(&mut self, ctx: &egui::Context) {
+        let (save_as, save, open) = ctx.input_mut(|i| {
+            (
+                i.consume_shortcut(&SAVE_AS),
+                i.consume_shortcut(&SAVE),
+                i.consume_shortcut(&OPEN),
+            )
+        });
+        if save_as {
+            self.save_project(true);
+        } else if save {
+            self.save_project(false);
+        }
+        if open {
+            self.request_open();
+        }
+
+        // The first frames settle the map view; what is shown then is the
+        // starting point for "changes".
+        self.frames += 1;
+        if self.saved.is_none() && self.frames > 3 {
+            self.saved = Some(self.current_project());
+        }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.has_changes()
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pending = Some(Pending::Close);
+        }
+
+        let name = self
+            .project_path
+            .as_deref()
+            .and_then(|p| p.file_stem())
+            .map(|s| s.to_string_lossy().into_owned());
+        let title = match (name, self.has_changes()) {
+            (Some(name), true) => format!("{name} — edited — ArtMapper"),
+            (Some(name), false) => format!("{name} — ArtMapper"),
+            (None, _) => "ArtMapper".to_owned(),
+        };
+        if title != self.window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
         }
     }
 
@@ -267,39 +462,56 @@ impl ArtMapperApp {
                     project.canvas.center_lon,
                 ));
                 self.pending_scale = Some(project.canvas.meters_per_mm);
-                self.canvas = project.canvas;
-                self.style = project.style;
-                self.finish = project.finish;
+                self.canvas = project.canvas.clone();
+                self.style = project.style.clone();
+                self.finish = project.finish.clone();
                 self.mode = Mode::Place;
-                self.project_message = file_name(&path).map(|n| format!("Opened {n}"));
+                self.project_message = None;
                 self.project_path = Some(path);
+                self.saved = Some(project);
             }
             Err(err) => self.project_message = Some(err),
         }
     }
 
-    fn save_project(&mut self) {
-        let suggested = self
-            .project_path
-            .as_deref()
-            .and_then(file_name)
-            .unwrap_or_else(|| {
-                let stem = crate::export_ui::caption_stem(&self.finish).unwrap_or("poster".into());
-                format!("{stem}.{}", project::EXTENSION)
-            });
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("ArtMapper project", &[project::EXTENSION])
-            .set_file_name(suggested)
-            .save_file()
-        else {
-            return;
+    /// Saves to the project's file, asking for one when there is none yet
+    /// or when `choose` is set (Save as). Returns whether it was saved.
+    fn save_project(&mut self, choose: bool) -> bool {
+        let path = match self.project_path.clone() {
+            Some(path) if !choose => path,
+            _ => {
+                let suggested = self
+                    .project_path
+                    .as_deref()
+                    .and_then(file_name)
+                    .unwrap_or_else(|| {
+                        let stem =
+                            crate::export_ui::caption_stem(&self.finish).unwrap_or("poster".into());
+                        format!("{stem}.{}", project::EXTENSION)
+                    });
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("ArtMapper project", &[project::EXTENSION])
+                    .set_file_name(suggested)
+                    .save_file()
+                else {
+                    return false;
+                };
+                path
+            }
         };
-        let project = Project::new(self.canvas.clone(), self.style.clone(), self.finish.clone());
-        self.project_message = Some(match project.save(&path) {
-            Ok(()) => file_name(&path).map_or_else(String::new, |n| format!("Saved {n}")),
-            Err(err) => err,
-        });
-        self.project_path = Some(path);
+        let project = self.current_project();
+        match project.save(&path) {
+            Ok(()) => {
+                self.project_message = None;
+                self.project_path = Some(path);
+                self.saved = Some(project);
+                true
+            }
+            Err(err) => {
+                self.project_message = Some(err);
+                false
+            }
+        }
     }
 
     fn mode_ui(&mut self, ui: &mut egui::Ui, status: Option<&TileStatus>) {
@@ -430,6 +642,8 @@ fn http_options() -> HttpOptions {
 
 impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.handle_window(ui.ctx());
+        self.confirm_ui(ui.ctx());
         self.receive_results();
         self.autofill.update(
             &self.canvas,
@@ -782,11 +996,65 @@ mod panel_tests {
                     app
                 });
             harness.run_steps(3);
-            let before = harness.get_by_label("Save…").rect().right();
+            let before = harness.get_by_label("Save").rect().right();
             harness.run_steps(30);
-            let after = harness.get_by_label("Save…").rect().right();
+            let after = harness.get_by_label("Save").rect().right();
             assert!((after - before).abs() < 0.5, "{before} -> {after}");
         }
+    }
+}
+
+#[cfg(test)]
+mod unsaved_tests {
+    use super::*;
+
+    fn frame(ctx: &egui::Context, app: &mut ArtMapperApp, close: bool) -> egui::FullOutput {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        if close {
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .events
+                .push(egui::ViewportEvent::Close);
+        }
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        out.textures_delta.clear();
+        out
+    }
+
+    fn cancels_close(out: &egui::FullOutput) -> bool {
+        out.viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.commands.contains(&egui::ViewportCommand::CancelClose))
+    }
+
+    #[test]
+    fn closing_asks_only_when_something_changed() {
+        let ctx = egui::Context::default();
+        let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+        let mut app = ArtMapperApp::new(&cc);
+        app.finish.caption.auto = Default::default();
+        for _ in 0..5 {
+            frame(&ctx, &mut app, false);
+        }
+        assert!(!app.has_changes());
+        let out = frame(&ctx, &mut app, true);
+        assert!(!cancels_close(&out));
+        assert_eq!(app.pending, None);
+
+        app.style = crate::style::Preset::Night.style();
+        assert!(app.has_changes());
+        let out = frame(&ctx, &mut app, true);
+        assert!(cancels_close(&out));
+        assert_eq!(app.pending, Some(Pending::Close));
     }
 }
 

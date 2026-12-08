@@ -17,6 +17,14 @@ Then:
 cargo run --release
 ```
 
+## Projects
+
+**Open…** and **Save** in the top-right corner keep a poster as a `.artmap`
+file. Shortcuts: ⌘O opens, ⌘S saves, ⇧⌘S saves as a new file (Ctrl on Windows
+and Linux). The file name and "edited" show under the app name and in the
+window title. Closing the window or opening another project with unsaved
+changes asks whether to save them first.
+
 ## Map data
 
 Posters are drawn from OpenStreetMap data. Under **Map data** the app offers to

@@ -35,6 +35,32 @@ impl Project {
         std::fs::write(path, json).map_err(|e| format!("Could not save {}: {e}", path.display()))
     }
 
+    /// Whether two projects make the same poster, as far as a person would
+    /// notice: the map centre to about 10 cm, the scale to 0.1 %, and
+    /// caption lines that fill themselves in from the map not counted.
+    pub fn same_poster(&self, other: &Self) -> bool {
+        self.normalized() == other.normalized()
+    }
+
+    fn normalized(&self) -> Self {
+        let mut p = self.clone();
+        let c = &mut p.canvas;
+        c.center_lat = (c.center_lat * 1e6).round();
+        c.center_lon = (c.center_lon * 1e6).round();
+        c.meters_per_mm = (c.meters_per_mm.max(1e-9).log2() * 1000.0).round();
+        let caption = &mut p.finish.caption;
+        for (auto, text) in [
+            (caption.auto.title, &mut caption.title),
+            (caption.auto.subtitle, &mut caption.subtitle),
+            (caption.auto.detail, &mut caption.detail),
+        ] {
+            if auto {
+                text.clear();
+            }
+        }
+        p
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|e| format!("Could not open {}: {e}", path.display()))?;
@@ -72,6 +98,32 @@ mod tests {
         let loaded = Project::load(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(loaded, project);
+    }
+
+    #[test]
+    fn only_noticeable_changes_count() {
+        let project = Project::new(
+            PosterCanvas::new(44.98, -93.17),
+            Style::classic(),
+            Finish::default(),
+        );
+        let mut same = project.clone();
+        same.canvas.center_lat += 1e-8;
+        same.canvas.meters_per_mm *= 1.0001;
+        // Filled in from the map, not typed.
+        same.finish.caption.title = "MINNEAPOLIS".into();
+        assert!(project.same_poster(&same));
+
+        let mut moved = project.clone();
+        moved.canvas.center_lat += 0.001;
+        assert!(!project.same_poster(&moved));
+        let mut typed = project.clone();
+        typed.finish.caption.auto.title = false;
+        typed.finish.caption.title = "HOME".into();
+        assert!(!project.same_poster(&typed));
+        let mut styled = project.clone();
+        styled.style = Preset::Night.style();
+        assert!(!project.same_poster(&styled));
     }
 
     #[test]
