@@ -12,9 +12,9 @@ mod geom;
 #[cfg(test)]
 mod icon;
 mod loader;
-mod net;
 #[cfg(target_os = "macos")]
 mod macos;
+mod net;
 mod open_requests;
 mod osm;
 mod project;
