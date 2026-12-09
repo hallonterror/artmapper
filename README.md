@@ -140,10 +140,12 @@ title becomes the city at the poster's centre, the subtitle its coordinates and 
 detail the state (in the US) or the country. The caption follows the map once it
 stops moving; the city is looked up (on Nominatim, in English) only after the poster
 has moved a fair way. Typing in a line turns its Auto off. A place picked in the
-search becomes the title. Text uses any installed font (**Font**, with **Title
-size**); the default
+search becomes the title. Text uses any installed font (**Font**); the default
 is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is installed,
 else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
+Each line has its own size, from 50 % to 250 %, and the panel shows how wide the
+title prints, to match another poster hung beside it. A caption too tall for its
+band grows towards the map rather than into the border.
 
 Under **Border**: none, single, double, or thick and thin (as on the Stockholm
 poster), with an adjustable white margin. **Credit** prints "© OpenStreetMap

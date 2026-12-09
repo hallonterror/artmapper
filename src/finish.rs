@@ -35,6 +35,10 @@ pub struct Caption {
     pub font: String,
     /// Title size relative to the default.
     pub title_scale: f64,
+    /// Subtitle size relative to the default.
+    pub subtitle_scale: f64,
+    /// Detail line size relative to the default.
+    pub detail_scale: f64,
     /// Which lines are filled in from the map. Projects saved before this
     /// existed load with all of them off, keeping their text.
     #[serde(default)]
@@ -67,6 +71,8 @@ impl Default for Caption {
             detail: String::new(),
             font: String::new(),
             title_scale: 1.0,
+            subtitle_scale: 1.0,
+            detail_scale: 1.0,
             auto: AutoFields::ALL,
         }
     }
@@ -416,20 +422,17 @@ fn caption(
     let family = font_family(fonts, caption);
     let cx = (band.min.x + band.max.x) / 2.0;
 
-    let mut title_cap = 0.24 * h * caption.title_scale.clamp(0.3, 2.0);
-    let mut title = fonts.shape(family, 400, caption.title.trim(), title_cap, 0.2);
-    if title.width > 0.92 * w {
-        // Too long for the paper: shrink to fit. Width grows with size.
-        title_cap *= 0.92 * w / title.width;
-        title = fonts.shape(family, 400, caption.title.trim(), title_cap, 0.2);
-    }
-    let sub_cap = 0.056 * h;
+    let (title_cap, title) = title_shape(fonts, canvas, caption);
+    let sub_cap = 0.056 * h * caption.subtitle_scale.clamp(SCALE_MIN, SCALE_MAX);
     let subtitle = fonts.shape(family, 400, caption.subtitle.trim(), sub_cap, 0.2);
-    let detail_cap = 0.05 * h;
+    let detail_cap = 0.05 * h * caption.detail_scale.clamp(SCALE_MIN, SCALE_MAX);
     let detail = fonts.shape(family, 700, caption.detail.trim(), detail_cap, 0.15);
+    // The space under the title follows the title down when it shrinks but
+    // stays put when it grows, so a large title isn't cut off from the rest.
+    let title_gap = 0.85 * title_cap.min(TITLE_CAP * h);
 
     // The lines that have text, with the gap above each, spaced like the
-    // reference poster.
+    // reference poster: wide around the subtitle's rules, tighter otherwise.
     struct Row<'a> {
         shape: &'a TextShape,
         cap: f64,
@@ -437,19 +440,17 @@ fn caption(
         rules: bool,
     }
     let mut rows: Vec<Row> = Vec::new();
-    for (shape, cap, rules) in [
-        (&title, title_cap, false),
-        (&subtitle, sub_cap, true),
-        (&detail, detail_cap, false),
+    let mut gap_after_last = 0.0;
+    for (shape, cap, rules, gap_after) in [
+        (&title, title_cap, false, title_gap),
+        (&subtitle, sub_cap, true, 2.6 * sub_cap),
+        (&detail, detail_cap, false, 0.0),
     ] {
         if shape.width <= 0.0 {
             continue;
         }
-        let gap = match rows.last() {
-            None => 0.0,
-            Some(prev) if prev.rules => 2.6 * prev.cap,
-            Some(prev) => 0.85 * prev.cap,
-        };
+        let gap = if rows.is_empty() { 0.0 } else { gap_after_last };
+        gap_after_last = gap_after;
         rows.push(Row {
             shape,
             cap,
@@ -458,7 +459,16 @@ fn caption(
         });
     }
     let total: f64 = rows.iter().map(|r| r.cap + r.gap).sum();
-    let mut y = (band.min.y + band.max.y) / 2.0 - total / 2.0;
+    // Centred in the band. Text too tall for it keeps clear of the border
+    // and grows towards the map instead, over the faded backdrop.
+    let pad = 0.15 * h;
+    let mut y = if total <= h - 2.0 * pad {
+        (band.min.y + band.max.y) / 2.0 - total / 2.0
+    } else if canvas.caption == CaptionPlacement::Above {
+        band.min.y + pad
+    } else {
+        band.max.y - pad - total
+    };
     for row in rows {
         y += row.gap + row.cap;
         let x = cx - row.shape.width / 2.0;
@@ -484,6 +494,32 @@ fn caption(
             }
         }
     }
+}
+
+/// Cap height of the title at 100 %, as a share of the caption band.
+const TITLE_CAP: f64 = 0.24;
+/// The range of the caption size sliders.
+pub const SCALE_MIN: f64 = 0.5;
+pub const SCALE_MAX: f64 = 2.5;
+
+/// The title's cap height and shape, shrunk if needed to fit the paper.
+fn title_shape(fonts: &Fonts, canvas: &PosterCanvas, caption: &Caption) -> (f64, TextShape) {
+    let band = canvas.layout().caption;
+    let (w, h) = (band.max.x - band.min.x, band.max.y - band.min.y);
+    let family = font_family(fonts, caption);
+    let mut cap = TITLE_CAP * h * caption.title_scale.clamp(SCALE_MIN, SCALE_MAX);
+    let mut title = fonts.shape(family, 400, caption.title.trim(), cap, 0.2);
+    if title.width > 0.92 * w {
+        // Too long for the paper: shrink to fit. Width grows with size.
+        cap *= 0.92 * w / title.width;
+        title = fonts.shape(family, 400, caption.title.trim(), cap, 0.2);
+    }
+    (cap, title)
+}
+
+/// How wide the title prints, in millimetres, to match another poster.
+pub fn title_width_mm(canvas: &PosterCanvas, caption: &Caption) -> f64 {
+    title_shape(fonts(), canvas, caption).1.width
 }
 
 fn font_family<'a>(fonts: &'a Fonts, caption: &'a Caption) -> &'a str {
@@ -569,6 +605,100 @@ mod tests {
         let b = bounds_of(path);
         let band = canvas.layout().caption;
         assert!(b.min.x >= band.min.x && b.max.x <= band.max.x);
+    }
+
+    /// The outlines of the title, subtitle and detail, in that order.
+    fn caption_lines(canvas: &PosterCanvas, finish: &Finish) -> Vec<Bounds> {
+        decorations(canvas, &Style::classic(), finish)
+            .iter()
+            .filter_map(|d| match d {
+                Decor::Fill { path, .. } => Some(bounds_of(path)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn stockholm() -> Finish {
+        let mut finish = Finish::default();
+        finish.caption.title = "STOCKHOLM".into();
+        finish.caption.subtitle = "GRUNDAT ÅR 1104".into();
+        finish.caption.detail = "SVERIGE".into();
+        finish.attribution = false;
+        finish
+    }
+
+    #[test]
+    fn the_title_can_match_a_30_cm_wide_poster_title() {
+        let canvas = PosterCanvas::new(59.33, 18.07);
+        let mut finish = stockholm();
+        finish.caption.title_scale = SCALE_MAX;
+        assert!(title_width_mm(&canvas, &finish.caption) > 300.0);
+    }
+
+    #[test]
+    fn a_larger_title_keeps_the_space_beneath_it() {
+        let canvas = PosterCanvas::new(59.33, 18.07);
+        let mut finish = stockholm();
+        let space = |finish: &Finish| {
+            let lines = caption_lines(&canvas, finish);
+            lines[1].min.y - lines[0].max.y
+        };
+        let normal = space(&finish);
+        finish.caption.title_scale = 2.0;
+        // Round letters dip below the baseline in proportion to the size.
+        assert!((space(&finish) - normal).abs() < 1.0);
+        // A smaller title draws the lines closer.
+        finish.caption.title_scale = 0.6;
+        assert!(space(&finish) < normal);
+    }
+
+    #[test]
+    fn a_tall_caption_grows_towards_the_map() {
+        let mut canvas = PosterCanvas::new(59.33, 18.07);
+        let mut finish = stockholm();
+        finish.caption.title_scale = SCALE_MAX;
+        finish.caption.subtitle_scale = SCALE_MAX;
+        finish.caption.detail_scale = SCALE_MAX;
+        let band = canvas.layout().caption;
+        let pad = 0.15 * (band.max.y - band.min.y);
+        // Round letters overshoot the cap height and baseline a little.
+        let lines = caption_lines(&canvas, &finish);
+        assert!(lines[2].max.y <= band.max.y - pad + 3.0);
+        assert!(lines[0].min.y < band.min.y);
+
+        canvas.caption = CaptionPlacement::Above;
+        let band = canvas.layout().caption;
+        let lines = caption_lines(&canvas, &finish);
+        assert!(lines[0].min.y >= band.min.y + pad - 3.0);
+        assert!(lines[2].max.y > band.max.y);
+    }
+
+    #[test]
+    fn the_smaller_lines_have_their_own_sizes() {
+        let canvas = PosterCanvas::new(59.33, 18.07);
+        let mut finish = stockholm();
+        let heights = |finish: &Finish| {
+            let lines = caption_lines(&canvas, finish);
+            (
+                lines[1].max.y - lines[1].min.y,
+                lines[2].max.y - lines[2].min.y,
+            )
+        };
+        let (sub, detail) = heights(&finish);
+        finish.caption.subtitle_scale = 2.0;
+        let (sub2, detail2) = heights(&finish);
+        assert!((sub2 / sub - 2.0).abs() < 0.05);
+        assert!((detail2 - detail).abs() < 0.01);
+        finish.caption.detail_scale = 2.0;
+        assert!((heights(&finish).1 / detail - 2.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn projects_saved_before_the_line_sizes_load_at_full_size() {
+        let caption: Caption =
+            serde_json::from_str(r#"{"title": "X", "title_scale": 1.2}"#).unwrap();
+        assert_eq!(caption.subtitle_scale, 1.0);
+        assert_eq!(caption.detail_scale, 1.0);
     }
 
     fn titled() -> Finish {

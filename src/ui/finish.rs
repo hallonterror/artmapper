@@ -3,7 +3,7 @@
 use eframe::egui;
 
 use crate::canvas::{BorderStyle, CaptionPlacement, PosterCanvas};
-use crate::finish::{BackdropShape, Finish};
+use crate::finish::{BackdropShape, Finish, SCALE_MAX, SCALE_MIN, title_width_mm};
 use crate::text::fonts;
 use crate::ui::kit;
 
@@ -55,10 +55,20 @@ pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Fin
             }
         });
     });
-    kit::row(ui, "Title size", |ui| {
+    size_slider(ui, "Title size", &mut caption.title_scale);
+    let width_cm = title_width_mm(canvas, caption) / 10.0;
+    if width_cm > 0.0 {
+        kit::note(ui, format!("Title is {width_cm:.1} cm wide"));
+    }
+    size_slider(ui, "Subtitle size", &mut caption.subtitle_scale);
+    size_slider(ui, "Detail size", &mut caption.detail_scale);
+}
+
+fn size_slider(ui: &mut egui::Ui, label: &str, scale: &mut f64) {
+    kit::row(ui, label, |ui| {
         kit::slider(
             ui,
-            egui::Slider::new(&mut caption.title_scale, 0.5..=1.5)
+            egui::Slider::new(scale, SCALE_MIN..=SCALE_MAX)
                 .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
         );
     });
