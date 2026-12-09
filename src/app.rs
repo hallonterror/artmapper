@@ -12,7 +12,7 @@ use crate::ui::finish::{attribution_ui, border_ui, caption_ui, fade_ui, title_fr
 use crate::ui::style::{layer_toggle_menu, style_ui};
 use crate::ui::{kit, overlay};
 use eframe::egui;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use walkers::{
     HttpOptions, HttpTiles, Map, MapMemory, Position, Projector, lat_lon, sources::OpenStreetMap,
@@ -28,6 +28,10 @@ const SAVE_AS: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT),
     egui::Key::S,
 );
+/// The side panel's narrowest width: room for Open, Save and Save as beside
+/// the name.
+const PANEL_MIN: f32 = 300.0;
+
 const OPEN: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
 
@@ -270,11 +274,20 @@ impl ArtMapperApp {
             ui.label(egui::RichText::new("ArtMapper").font(kit::semibold(15.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
+                    .button("Save as…")
+                    .on_hover_text(format!(
+                        "Save to a new file, keeping the old one ({})",
+                        ui.ctx().format_shortcut(&SAVE_AS)
+                    ))
+                    .clicked()
+                {
+                    self.save_project(true);
+                }
+                if ui
                     .button("Save")
                     .on_hover_text(format!(
-                        "Save the project ({})\nSave as… ({})",
-                        ui.ctx().format_shortcut(&SAVE),
-                        ui.ctx().format_shortcut(&SAVE_AS)
+                        "Save the project ({})",
+                        ui.ctx().format_shortcut(&SAVE)
                     ))
                     .clicked()
                 {
@@ -505,16 +518,15 @@ impl ArtMapperApp {
         let path = match self.project_path.clone() {
             Some(path) if !choose => path,
             _ => {
-                let suggested = self
-                    .project_path
-                    .as_deref()
-                    .and_then(file_name)
-                    .unwrap_or_else(|| {
-                        let stem = crate::ui::export::caption_stem(&self.finish)
-                            .unwrap_or("poster".into());
-                        format!("{stem}.{}", project::EXTENSION)
-                    });
-                let Some(path) = rfd::FileDialog::new()
+                // Named after the caption, so a poster of another place
+                // gets its own file, next to the current one.
+                let stem = crate::ui::export::caption_stem(&self.finish).unwrap_or("poster".into());
+                let suggested = format!("{stem}.{}", project::EXTENSION);
+                let mut dialog = rfd::FileDialog::new();
+                if let Some(dir) = self.project_path.as_deref().and_then(Path::parent) {
+                    dialog = dialog.set_directory(dir);
+                }
+                let Some(path) = dialog
                     .add_filter("ArtMapper project", &[project::EXTENSION])
                     .set_file_name(suggested)
                     .save_file()
@@ -691,7 +703,7 @@ impl eframe::App for ArtMapperApp {
             .resizable(true)
             // Narrower than this, the layer rows no longer fit; at the
             // default width every layer name shows in full.
-            .size_range(280.0..=640.0)
+            .size_range(PANEL_MIN..=640.0)
             .default_size(340.0)
             .frame(
                 egui::Frame::new()
@@ -1032,6 +1044,29 @@ mod panel_tests {
             let after = harness.get_by_label("Save").rect().right();
             assert!((after - before).abs() < 0.5, "{before} -> {after}");
         }
+    }
+    /// Open, Save and Save as fit beside the name in the narrowest panel.
+    #[test]
+    fn project_buttons_fit_the_narrowest_panel() {
+        let ctx = egui::Context::default();
+        kit::apply(&ctx);
+        let app = ArtMapperApp::new(&eframe::CreationContext::_new_kittest(ctx));
+        // The panel's narrowest content width, less its margins (12 a side)
+        // and scroll bar (10), plus the harness's own margins (8 a side).
+        let width = PANEL_MIN - 24.0 - 10.0 + 16.0;
+        let mut harness = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(width, 80.0))
+            .with_context_setup(kit::apply)
+            .with_accessibility_check(false)
+            .build_ui_state(|ui, app: &mut ArtMapperApp| app.project_ui(ui), app);
+        harness.run_steps(2);
+        let name = harness.get_by_label("ArtMapper").rect();
+        let open = harness.get_by_label("Open…").rect();
+        let save_as = harness.get_by_label("Save as…").rect();
+        let save = harness.get_by_label("Save").rect();
+        assert!(name.right() < open.left(), "{name:?} {open:?}");
+        assert!(open.right() < save.left() && save.right() < save_as.left());
+        assert!(save_as.right() <= width - 8.0);
     }
 }
 

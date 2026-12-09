@@ -71,9 +71,10 @@ The app icon is drawn in `packaging/icon.svg`; after changing it,
 
 ## Projects
 
-**Open…** and **Save** in the top-right corner keep a poster as a `.artmap`
-file. Shortcuts: ⌘O opens, ⌘S saves, ⇧⌘S saves as a new file (Ctrl on Windows
-and Linux). The file name and "edited" show under the app name and in the
+**Open…**, **Save** and **Save as…** in the top-right corner keep a poster as a
+`.artmap` file. **Save as…** writes a new file, named after the caption and next
+to the current one, so one project can start the next poster. Shortcuts: ⌘O
+opens, ⌘S saves, ⇧⌘S saves as (Ctrl on Windows and Linux). The file name and "edited" show under the app name and in the
 window title. Closing the window or opening another project with unsaved
 changes asks whether to save them first.
 
