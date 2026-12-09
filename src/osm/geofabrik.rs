@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use super::local::Coverage;
+use crate::net::agent;
 
 const INDEX_URL: &str = "https://download.geofabrik.de/index-v1.json";
 /// The index changes rarely; regions are added a few times a year.
@@ -126,18 +127,6 @@ impl GeoRegion {
         let (s, w, n, e) = self.bbox;
         (n - s) * (e - w)
     }
-}
-
-fn agent(user_agent: &str) -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(user_agent)
-        .timeout_connect(Some(Duration::from_secs(30)))
-        // A stalled connection fails (and is retried) instead of hanging.
-        .timeout_per_read(Some(Duration::from_secs(60)))
-        // Geofabrik redirects downloads to its mirrors.
-        .max_redirects(5)
-        .build()
-        .into()
 }
 
 fn fetch_index(user_agent: &str) -> Result<Vec<u8>, String> {

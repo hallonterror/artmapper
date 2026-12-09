@@ -208,8 +208,8 @@ impl Geocoder {
 }
 
 fn fetch(query: &str, user_agent: &str) -> SearchResult {
-    let results: Vec<NominatimResult> = ureq::get(NOMINATIM_URL)
-        .header("User-Agent", user_agent)
+    let results: Vec<NominatimResult> = crate::net::agent(user_agent)
+        .get(NOMINATIM_URL)
         .query("q", query)
         .query("format", "jsonv2")
         .query("limit", "8")
@@ -227,8 +227,8 @@ fn fetch(query: &str, user_agent: &str) -> SearchResult {
 /// Names come in English, so the detail line reads "SWEDEN" rather than
 /// "SVERIGE" and matches the US state names.
 fn fetch_reverse(lat: f64, lon: f64, user_agent: &str) -> Result<Locality, String> {
-    let result: ReverseResult = ureq::get(REVERSE_URL)
-        .header("User-Agent", user_agent)
+    let result: ReverseResult = crate::net::agent(user_agent)
+        .get(REVERSE_URL)
         .query("lat", format!("{lat:.5}"))
         .query("lon", format!("{lon:.5}"))
         .query("format", "jsonv2")
