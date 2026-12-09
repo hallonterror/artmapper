@@ -110,28 +110,10 @@ impl MapDataPanel {
         if uncovered.is_empty() {
             return Needs::Ready;
         }
-        let index = match &mut self.index {
-            IndexState::NotLoaded => {
-                let (tx, rx) = channel();
-                let (cache_dir, user_agent) = (self.cache_dir.clone(), self.user_agent);
-                let ctx = ctx.clone();
-                std::thread::spawn(move || {
-                    let _ = tx.send(Index::load(&cache_dir, user_agent));
-                    ctx.request_repaint();
-                });
-                self.index = IndexState::Loading(rx);
-                return Needs::LookingUp;
-            }
-            IndexState::Loading(rx) => {
-                match rx.try_recv() {
-                    Ok(Ok(index)) => self.index = IndexState::Ready(Arc::new(index)),
-                    Ok(Err(err)) => self.index = IndexState::Failed(err),
-                    Err(_) => {}
-                }
-                return Needs::LookingUp;
-            }
-            IndexState::Failed(err) => return Needs::IndexFailed(err.clone()),
-            IndexState::Ready(index) => Arc::clone(index),
+        let index = match self.index(ctx) {
+            Ok(Some(index)) => index,
+            Ok(None) => return Needs::LookingUp,
+            Err(err) => return Needs::IndexFailed(err),
         };
 
         // The smallest region around each point no download covers yet.
@@ -159,6 +141,70 @@ impl MapDataPanel {
                     .map(|i| index.regions[i].clone())
                     .collect(),
             )
+        }
+    }
+
+    /// Geofabrik's list of regions: loads it in the background the first
+    /// time, `None` until it is there.
+    fn index(&mut self, ctx: &egui::Context) -> Result<Option<Arc<Index>>, String> {
+        match &mut self.index {
+            IndexState::NotLoaded => {
+                let (tx, rx) = channel();
+                let (cache_dir, user_agent) = (self.cache_dir.clone(), self.user_agent);
+                let ctx = ctx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(Index::load(&cache_dir, user_agent));
+                    ctx.request_repaint();
+                });
+                self.index = IndexState::Loading(rx);
+                Ok(None)
+            }
+            IndexState::Loading(rx) => {
+                match rx.try_recv() {
+                    Ok(Ok(index)) => self.index = IndexState::Ready(Arc::new(index)),
+                    Ok(Err(err)) => self.index = IndexState::Failed(err),
+                    Err(_) => {}
+                }
+                Ok(None)
+            }
+            IndexState::Failed(err) => Err(err.clone()),
+            IndexState::Ready(index) => Ok(Some(Arc::clone(index))),
+        }
+    }
+
+    /// Offers to download again regions imported before the sea was drawn.
+    fn without_sea_ui(&mut self, ui: &mut egui::Ui, store: &TileStore) {
+        let old: Vec<String> = store
+            .regions()
+            .iter()
+            .filter(|r| !r.has_sea())
+            .map(|r| r.folder_name())
+            .collect();
+        if old.is_empty() {
+            return;
+        }
+        let Ok(Some(index)) = self.index(ui.ctx()) else {
+            return;
+        };
+        let regions: Vec<GeoRegion> = index
+            .regions
+            .iter()
+            .filter(|r| old.contains(&r.folder_name()))
+            .cloned()
+            .collect();
+        if regions.is_empty() {
+            return;
+        }
+        kit::hint(
+            ui,
+            "Downloaded before the sea was drawn: download again for the sea \
+             along coasts. Areas inland don't need it.",
+        );
+        for region in regions {
+            let label = format!("Download {} again", region.name);
+            if kit::wide_button(ui, !self.is_busy(), &label).clicked() {
+                self.start_download(region, ui.ctx());
+            }
         }
     }
 
@@ -222,6 +268,7 @@ impl MapDataPanel {
             }
             _ => {}
         }
+        self.without_sea_ui(ui, store);
         if kit::wide_button(ui, !self.is_busy(), "Use a file you downloaded…")
             .on_hover_text("Import an .osm.pbf extract, e.g. from Geofabrik or BBBike")
             .clicked()
