@@ -44,6 +44,17 @@ pub fn write(scene: &Scene, style: &Style) -> String {
             layer.key(),
             layer.label()
         );
+        if !shapes.fills.is_empty() && layer_style.fill.is_some() {
+            let _ = writeln!(out, r#"<g fill="{fill}" fill-rule="evenodd">"#);
+            for rings in &shapes.fills {
+                let mut d = String::new();
+                for ring in rings {
+                    path_data(&mut d, ring, true);
+                }
+                let _ = writeln!(out, r#"<path d="{d}"/>"#);
+            }
+            out.push_str("</g>\n");
+        }
         if !shapes.areas.is_empty() && (layer_style.fill.is_some() || layer_style.stroke.is_some())
         {
             let _ = writeln!(out, r#"<g fill="{fill}" fill-rule="evenodd"{stroke}>"#);

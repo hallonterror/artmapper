@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::canvas::PosterCanvas;
 use crate::finish::Decor;
 use crate::geom::{self, Bounds, Pt};
-use crate::osm::{Geometry, Layer, MapData};
+use crate::osm::{ElementId, Geometry, Layer, MapData};
 
 /// Points closer than this to a line are dropped; far below what a printer
 /// or eye can resolve on a poster.
@@ -21,6 +21,9 @@ pub struct LayerShapes {
     pub lines: Vec<Vec<Pt>>,
     /// Each area is a set of rings drawn with the even-odd rule.
     pub areas: Vec<Vec<Vec<Pt>>>,
+    /// Areas filled but never outlined: the sea, cut along tile edges. Its
+    /// shore, the coastline, is among the lines.
+    pub fills: Vec<Vec<Vec<Pt>>>,
 }
 
 #[derive(Debug, Clone)]
@@ -71,7 +74,12 @@ impl Scene {
                         .filter(|ring| ring.len() >= 4 && geom::ring_area(ring) >= MIN_AREA_MM2)
                         .collect();
                     if !rings.is_empty() {
-                        layers.entry(feature.layer).or_default().areas.push(rings);
+                        let shapes = layers.entry(feature.layer).or_default();
+                        if matches!(feature.id, ElementId::Sea(_)) {
+                            shapes.fills.push(rings);
+                        } else {
+                            shapes.areas.push(rings);
+                        }
                     }
                 }
             }

@@ -53,6 +53,13 @@ impl Painter {
     pub fn new(scene: &Scene, style: &Style) -> Self {
         let mut painter = Self::empty(scene, Some(style.background));
         for (_, layer_style, shapes) in drawn_layers(scene, style) {
+            if let Some(fill) = layer_style.fill {
+                for rings in &shapes.fills {
+                    if let Some(path) = rings_path(rings) {
+                        painter.push(path, paint(fill), How::Fill(FillRule::EvenOdd), true);
+                    }
+                }
+            }
             for rings in &shapes.areas {
                 let Some(path) = rings_path(rings) else {
                     continue;

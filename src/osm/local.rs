@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use super::tile::TileKey;
 use super::{Feature, Geometry, tilefile};
 
-const MANIFEST_VERSION: u32 = 1;
+/// Version 2 added the sea. Regions of version 1 still load, without it.
+const MANIFEST_VERSION: u32 = 2;
 pub const MANIFEST: &str = "manifest.json";
 pub const SHARED: &str = "shared.bin";
 
@@ -103,7 +104,7 @@ impl Region {
     pub fn open(dir: PathBuf) -> Result<Self, String> {
         let text = std::fs::read_to_string(dir.join(MANIFEST)).map_err(|e| e.to_string())?;
         let manifest: Manifest = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-        if manifest.version != MANIFEST_VERSION {
+        if !(1..=MANIFEST_VERSION).contains(&manifest.version) {
             return Err(format!("unsupported region format {}", manifest.version));
         }
         Ok(Self {
@@ -111,6 +112,19 @@ impl Region {
             manifest,
             shared: OnceLock::new(),
         })
+    }
+
+    /// Whether the sea was built when the region was imported.
+    pub fn has_sea(&self) -> bool {
+        self.manifest.version >= 2
+    }
+
+    /// Folder name, which for a Geofabrik download names its region.
+    pub fn folder_name(&self) -> String {
+        self.dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     /// Whether the region has data for the tile: a tile file, or part of

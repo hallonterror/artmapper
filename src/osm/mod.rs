@@ -1,5 +1,6 @@
 //! OpenStreetMap data: the feature model, tag classification and download.
 
+pub mod coast;
 pub mod geofabrik;
 pub mod local;
 pub mod multipolygon;
@@ -149,6 +150,8 @@ pub enum Geometry {
 pub enum ElementId {
     Way(u64),
     Relation(u64),
+    /// The sea in one tile, built from the coastline.
+    Sea(tile::TileKey),
 }
 
 #[derive(Debug, Clone, PartialEq)]

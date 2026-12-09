@@ -94,6 +94,12 @@ The app uses two kinds of map data:
   regions. Under **Map data** you can also import any `.osm.pbf` file you
   downloaded yourself.
 
+OpenStreetMap has no areas for the sea, only the coastline, drawn with the land on
+its left. While importing, the app cuts the coastline into the tiles and closes
+it along their edges into sea areas, coloured like lakes. Regions downloaded before
+this (version 0.1.1 and earlier) still work without the sea; **Map data** offers
+to download them again.
+
 Both are kept in `~/Library/Caches/ArtMapper` on macOS.
 
 ## Styles

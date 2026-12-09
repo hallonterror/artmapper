@@ -6,6 +6,8 @@
 //! 2. ways we draw or that belong to those relations, keeping node ids;
 //! 3. coordinates of just the nodes those ways use.
 //!
+//! The sea is then built from the coastline (see [`super::coast`]).
+//!
 //! Only the kept nodes are held in memory. Minnesota (290 MB) imports in a
 //! couple of seconds with a peak of about 1.7 GB.
 
@@ -18,6 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use osmpbf::{Element, ElementReader, RelMemberType};
 use rayon::prelude::*;
 
+use super::coast;
 use super::local::{self, Coverage, Manifest};
 use super::multipolygon::assemble_rings;
 use super::tile::{TileKey, tiles_covering};
@@ -46,6 +49,8 @@ struct WayRec {
     id: i64,
     /// `None` for ways kept only because a relation uses them.
     layer: Option<Layer>,
+    /// Part of the coastline, which has the sea on its right.
+    coast: bool,
     refs: Vec<i64>,
 }
 
@@ -105,12 +110,14 @@ pub fn import(
         let refs: Vec<i64> = way.refs().collect();
         let closed = refs.len() >= 4 && refs.first() == refs.last();
         let layer = classify_with(tag).filter(|l| !l.is_area() || closed);
-        if layer.is_none() && !members.contains(&way.id()) {
+        let coast = tag("natural") == Some("coastline");
+        if layer.is_none() && !coast && !members.contains(&way.id()) {
             return Vec::new();
         }
         vec![WayRec {
             id: way.id(),
             layer,
+            coast,
             refs,
         }]
     })?;
@@ -139,24 +146,39 @@ pub fn import(
     };
     let line = |refs: &[i64]| -> Vec<LatLon> { refs.iter().filter_map(point).collect() };
 
+    // The shore of the sea is drawn like the shore of a lake.
     let mut features: Vec<Feature> = ways
         .par_iter()
-        .filter_map(|way| {
-            let layer = way.layer?;
-            let points = line(&way.refs);
-            let geometry = if layer.is_area() {
-                (points.len() >= 4 && points.first() == points.last())
-                    .then(|| Geometry::Area(vec![points]))?
-            } else {
-                (points.len() >= 2).then_some(Geometry::Line(points))?
-            };
-            Some(Feature {
-                id: ElementId::Way(way.id as u64),
-                layer,
-                geometry,
-            })
+        .filter(|way| way.coast)
+        .map(|way| Feature {
+            id: ElementId::Way(way.id as u64),
+            layer: Layer::WaterArea,
+            geometry: Geometry::Line(line(&way.refs)),
+        })
+        .filter(|f| matches!(&f.geometry, Geometry::Line(points) if points.len() >= 2))
+        .collect();
+    let coastline: Vec<Vec<LatLon>> = features
+        .iter()
+        .filter_map(|f| match &f.geometry {
+            Geometry::Line(points) => Some(points.clone()),
+            Geometry::Area(_) => None,
         })
         .collect();
+    features.par_extend(ways.par_iter().filter_map(|way| {
+        let layer = way.layer?;
+        let points = line(&way.refs);
+        let geometry = if layer.is_area() {
+            (points.len() >= 4 && points.first() == points.last())
+                .then(|| Geometry::Area(vec![points]))?
+        } else {
+            (points.len() >= 2).then_some(Geometry::Line(points))?
+        };
+        Some(Feature {
+            id: ElementId::Way(way.id as u64),
+            layer,
+            geometry,
+        })
+    }));
     let way_index: HashMap<i64, usize> = ways.iter().enumerate().map(|(i, w)| (w.id, i)).collect();
     features.par_extend(relations.par_iter().filter_map(|relation| {
         let parts = relation
@@ -177,6 +199,7 @@ pub fn import(
     }
 
     let coverage = coverage.unwrap_or_else(|| data_bounds(&features));
+    features.extend(coast::sea(coastline, &coverage));
     write_region(out_dir, name, coverage, &features, total)
 }
 
@@ -195,6 +218,12 @@ fn write_region(
     let mut by_tile: HashMap<TileKey, Vec<&Feature>> = HashMap::new();
     let mut shared: Vec<&Feature> = Vec::new();
     for feature in features {
+        // The sea of a tile reaches a little into its neighbours, but is
+        // only stored in its own tile.
+        if let ElementId::Sea(tile) = feature.id {
+            by_tile.entry(tile).or_default().push(feature);
+            continue;
+        }
         let (s, w, n, e) = local::bbox(&feature.geometry);
         let tiles = tiles_covering(s, w, n, e);
         if tiles.len() > SHARED_TILE_LIMIT {

@@ -55,6 +55,15 @@ pub fn write(scene: &Scene, style: &Style) -> Vec<u8> {
             content.set_stroke_rgb(r, g, b);
             content.set_line_width(layer_style.width_mm);
         }
+        if layer_style.fill.is_some() {
+            for rings in &shapes.fills {
+                for ring in rings {
+                    polyline(&mut content, ring);
+                    content.close_path();
+                }
+                content.fill_even_odd();
+            }
+        }
         for rings in &shapes.areas {
             for ring in rings {
                 polyline(&mut content, ring);

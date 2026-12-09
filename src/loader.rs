@@ -446,4 +446,71 @@ mod tests {
                 .unwrap();
         }
     }
+
+    /// Downloads and imports Sweden into the app's real cache, then draws
+    /// central Stockholm, where the sea meets lake Mälaren, in Nordic (sea
+    /// filled) and Classic (shore drawn) to `ARTMAPPER_PNG_DIR`:
+    /// `cargo test --release -- --ignored imports_sweden --nocapture`.
+    #[test]
+    #[ignore = "downloads about 800 MB from Geofabrik"]
+    fn imports_sweden() {
+        use crate::osm::{geofabrik, local, pbf};
+        use crate::style::Preset;
+        use std::sync::atomic::AtomicBool;
+
+        let cache = crate::app::cache_dir();
+        let ua = crate::app::USER_AGENT;
+        let index = geofabrik::Index::load(&cache, ua).unwrap();
+        let region = index.find(59.3250, 18.0900).unwrap().clone();
+        let pbf_path = cache
+            .join("downloads")
+            .join(format!("{}.osm.pbf", region.folder_name()));
+        if !pbf_path.exists() {
+            geofabrik::download(&region, &pbf_path, ua, &|_, _| {}, &AtomicBool::new(false))
+                .unwrap();
+        }
+        let start = std::time::Instant::now();
+        let out = local::regions_dir(&cache).join(region.folder_name());
+        let summary = pbf::import(
+            &pbf_path,
+            &out,
+            &region.name,
+            Some(region.coverage.clone()),
+            &|_| {},
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        eprintln!("import {summary:?} in {:.1?}", start.elapsed());
+
+        let ctx = egui::Context::default();
+        let mut store = TileStore::new(cache);
+        let mut canvas = PosterCanvas::new(59.3250, 18.0900);
+        canvas.meters_per_mm = 15.0;
+        let b = canvas.bounds();
+        let tiles = tiles_covering(b.south, b.west, b.north, b.east);
+        let data = loop {
+            match store.request(tiles.clone(), &ctx) {
+                TileStatus::Ready(data) => break data,
+                TileStatus::Failed => panic!("{:?}", store.errors()),
+                TileStatus::Loading { .. } => {
+                    std::thread::sleep(std::time::Duration::from_millis(5))
+                }
+            }
+        };
+        let seas = data
+            .features
+            .iter()
+            .filter(|f| matches!(f.id, crate::osm::ElementId::Sea(_)))
+            .count();
+        assert!(seas > 0, "no sea around Stockholm");
+        if let Ok(dir) = std::env::var("ARTMAPPER_PNG_DIR") {
+            let scene = Scene::build(&data, &canvas);
+            for preset in [Preset::Nordic, Preset::Classic] {
+                render::render(&scene, &preset.style(), 3.0)
+                    .unwrap()
+                    .save_png(format!("{dir}/stockholm-{preset:?}.png"))
+                    .unwrap();
+            }
+        }
+    }
 }
