@@ -23,6 +23,7 @@ mod scene;
 mod style;
 mod text;
 mod ui;
+mod units;
 
 fn main() -> eframe::Result {
     // `artmapper poster.artmap`, and how Windows and Linux pass a

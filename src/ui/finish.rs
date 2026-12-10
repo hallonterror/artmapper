@@ -3,9 +3,10 @@
 use eframe::egui;
 
 use crate::canvas::{BorderStyle, CaptionPlacement, PosterCanvas};
-use crate::finish::{BackdropShape, Finish, SCALE_MAX, SCALE_MIN, title_width_mm};
+use crate::finish::{BackdropShape, Finish, LineSize, SCALE_MAX, SCALE_MIN, line_sizes};
 use crate::text::fonts;
 use crate::ui::kit;
+use crate::units::Units;
 
 pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Finish) {
     kit::row(ui, "Position", |ui| {
@@ -55,23 +56,44 @@ pub fn caption_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas, finish: &mut Fin
             }
         });
     });
-    size_slider(ui, "Title size", &mut caption.title_scale);
-    let width_cm = title_width_mm(canvas, caption) / 10.0;
-    if width_cm > 0.0 {
-        kit::note(ui, format!("Title is {width_cm:.1} cm wide"));
+    // Sizes as printed, measured before the sliders move this frame; a
+    // moved slider draws again so they catch up.
+    let sizes = line_sizes(canvas, caption);
+    let unit = Units::of(ui.ctx()).paper();
+    for ((label, scale), size) in [
+        ("Title size", &mut caption.title_scale),
+        ("Subtitle size", &mut caption.subtitle_scale),
+        ("Detail size", &mut caption.detail_scale),
+    ]
+    .into_iter()
+    .zip(sizes)
+    {
+        if size_slider(ui, label, scale) {
+            ui.ctx().request_repaint();
+        }
+        if let Some(LineSize { width, cap }) = size {
+            kit::note(
+                ui,
+                format!(
+                    "{} wide, capitals {} tall",
+                    unit.format(width),
+                    unit.format(cap)
+                ),
+            );
+        }
     }
-    size_slider(ui, "Subtitle size", &mut caption.subtitle_scale);
-    size_slider(ui, "Detail size", &mut caption.detail_scale);
 }
 
-fn size_slider(ui: &mut egui::Ui, label: &str, scale: &mut f64) {
+/// Returns whether the size changed.
+fn size_slider(ui: &mut egui::Ui, label: &str, scale: &mut f64) -> bool {
     kit::row(ui, label, |ui| {
         kit::slider(
             ui,
             egui::Slider::new(scale, SCALE_MIN..=SCALE_MAX)
                 .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
-        );
-    });
+        )
+        .changed()
+    })
 }
 
 pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
@@ -87,14 +109,10 @@ pub fn border_ui(ui: &mut egui::Ui, canvas: &mut PosterCanvas) {
         });
     });
     kit::row(ui, "Margin", |ui| {
-        ui.add_sized(
-            [ui.available_width(), kit::ROW_HEIGHT - 4.0],
-            egui::DragValue::new(&mut canvas.margin_mm)
-                .range(0.0..=100.0)
-                .speed(0.5)
-                .max_decimals(0)
-                .suffix(" mm"),
-        )
+        ui.add_sized([ui.available_width(), kit::ROW_HEIGHT - 4.0], {
+            let unit = Units::of(ui.ctx()).margin();
+            unit.drag_value(&mut canvas.margin_mm, 0.0..=100.0 / unit.mm, 0.5 / unit.mm)
+        })
         .on_hover_text("White paper around the border");
     });
 }
@@ -220,6 +238,44 @@ mod tests {
     /// The side panel is resizable and grows to fit what it holds, so a row
     /// that asks for more than the available width makes it grow on every
     /// frame. Each control must fit the width it is given.
+    #[test]
+    fn every_caption_line_shows_its_printed_size_in_the_chosen_units() {
+        use egui_kittest::kittest::Queryable;
+        let mut finish = Finish::default();
+        finish.caption.auto = Default::default();
+        finish.caption.title = "STOCKHOLM".into();
+        finish.caption.subtitle = "GRUNDAT ÅR 1104".into();
+        finish.caption.detail = "SVERIGE".into();
+        let canvas = PosterCanvas::new(59.33, 18.07);
+        for (units, suffix) in [(Units::Metric, " cm "), (Units::Imperial, " in ")] {
+            let (mut canvas, mut finish) = (canvas.clone(), finish.clone());
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(320.0, 600.0))
+                .with_accessibility_check(false)
+                .build_ui(move |ui| {
+                    units.publish(ui.ctx());
+                    caption_ui(ui, &mut canvas, &mut finish);
+                });
+            harness.run_steps(2);
+            let notes = std::cell::RefCell::new(Vec::new());
+            let _ = harness
+                .query_all_by(|node| {
+                    let label = [node.label(), node.value()]
+                        .into_iter()
+                        .flatten()
+                        .find(|l| l.contains("wide, capitals"));
+                    notes.borrow_mut().extend(label);
+                    false
+                })
+                .count();
+            let mut notes = notes.into_inner();
+            // A label can appear as both its node's label and value.
+            notes.dedup();
+            assert_eq!(notes.len(), 3, "{notes:?}");
+            assert!(notes.iter().all(|n| n.contains(suffix)), "{notes:?}");
+        }
+    }
+
     #[test]
     fn caption_controls_fit_the_panel_width() {
         let ctx = egui::Context::default();

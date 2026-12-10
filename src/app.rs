@@ -1,4 +1,4 @@
-use crate::canvas::{PAPER_PRESETS, PosterCanvas};
+use crate::canvas::PosterCanvas;
 use crate::finish::Finish;
 use crate::geocode::{Geocoder, Place, parse_coordinates};
 use crate::loader::{PreviewKey, PreviewRenderer, TileStatus, TileStore};
@@ -11,6 +11,7 @@ use crate::ui::export::ExportPanel;
 use crate::ui::finish::{attribution_ui, border_ui, caption_ui, fade_ui, title_from_place};
 use crate::ui::style::{layer_toggle_menu, style_ui};
 use crate::ui::{kit, overlay};
+use crate::units::{Settings, Units};
 use eframe::egui;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,6 +64,8 @@ pub struct ArtMapperApp {
     /// Scale (metres per mm) to zoom the map to on the next frame, after
     /// opening a project.
     pending_scale: Option<f64>,
+    /// App settings, such as the units, kept between runs.
+    settings: Settings,
     project_path: Option<PathBuf>,
     project_message: Option<String>,
     data_panel: MapDataPanel,
@@ -123,6 +126,7 @@ impl ArtMapperApp {
             preview: PreviewRenderer::default(),
             view_pixels_per_meter: None,
             pending_scale: None,
+            settings: Settings::load(),
             project_path: None,
             project_message: None,
             data_panel: MapDataPanel::new(cache_dir(), USER_AGENT),
@@ -191,11 +195,21 @@ impl ArtMapperApp {
     fn canvas_ui(&mut self, ui: &mut egui::Ui) {
         let canvas = &mut self.canvas;
 
-        let preset = canvas.preset_index();
-        let selected = preset.map_or("Custom", |i| PAPER_PRESETS[i].0);
+        let mut units = self.settings.units;
+        kit::row(ui, "Units", |ui| {
+            if kit::segmented(ui, &mut units, &Units::ALL).changed() {
+                self.settings.units = units;
+                self.settings.save();
+                units.publish(ui.ctx());
+            }
+        });
+
+        let presets = units.paper_presets();
+        let preset = canvas.preset_index(units);
+        let selected = preset.map_or("Custom", |i| presets[i].0);
         kit::row(ui, "Paper", |ui| {
             kit::combo("paper", ui, selected).show_ui(ui, |ui| {
-                for (index, &(name, short, long)) in PAPER_PRESETS.iter().enumerate() {
+                for (index, &(name, short, long)) in presets.iter().enumerate() {
                     if ui.selectable_label(preset == Some(index), name).clicked() {
                         canvas.set_paper(short, long);
                     }
@@ -204,19 +218,19 @@ impl ArtMapperApp {
         });
 
         kit::row(ui, "Size", |ui| {
-            let mut width_cm = canvas.width_mm / 10.0;
-            let mut height_cm = canvas.height_mm / 10.0;
+            let unit = units.paper();
+            // 5 cm to 3 m, in steps of 5 mm.
+            let (range, speed) = (50.0 / unit.mm..=3000.0 / unit.mm, 5.0 / unit.mm);
             let field = egui::vec2(
                 (ui.available_width() - 2.0 * ui.spacing().item_spacing.x - 10.0) / 2.0,
                 kit::ROW_HEIGHT - 4.0,
             );
-            let mut changed = ui.add_sized(field, cm_drag_value(&mut width_cm)).changed();
+            ui.add_sized(
+                field,
+                unit.drag_value(&mut canvas.width_mm, range.clone(), speed),
+            );
             ui.label("×");
-            changed |= ui.add_sized(field, cm_drag_value(&mut height_cm)).changed();
-            if changed {
-                canvas.width_mm = width_cm * 10.0;
-                canvas.height_mm = height_cm * 10.0;
-            }
+            ui.add_sized(field, unit.drag_value(&mut canvas.height_mm, range, speed));
         });
 
         kit::row(ui, "Orientation", |ui| {
@@ -257,11 +271,11 @@ impl ArtMapperApp {
         kit::note(
             ui,
             format!(
-                "1 cm = {} m  ·  1:{}\n{:.1} × {:.1} km  ·  {:.4}, {:.4}",
-                format_number(canvas.meters_per_mm * 10.0),
+                "{}  ·  1:{}\n{} × {}  ·  {:.4}, {:.4}",
+                units.scale_line(canvas.meters_per_mm),
                 format_number(canvas.scale_denominator()),
-                ground_w / 1000.0,
-                ground_h / 1000.0,
+                units.ground(ground_w),
+                units.ground(ground_h),
                 canvas.center_lat,
                 canvas.center_lon
             ),
@@ -678,6 +692,7 @@ fn http_options() -> HttpOptions {
 
 impl eframe::App for ArtMapperApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.settings.units.publish(ui.ctx());
         self.handle_window(ui.ctx());
         self.confirm_ui(ui.ctx());
         self.receive_results();
@@ -777,7 +792,12 @@ impl ArtMapperApp {
             }
             self.frame_overlay
                 .paint(ui, frame, &self.canvas, &self.style, &self.finish);
-            overlay::paint_frame(ui, response.rect, frame, &canvas_label(&self.canvas));
+            overlay::paint_frame(
+                ui,
+                response.rect,
+                frame,
+                &canvas_label(&self.canvas, self.settings.units),
+            );
             draw_attribution(ui, response.rect);
             response.context_menu(|ui| layer_toggle_menu(ui, &mut self.style));
         });
@@ -823,7 +843,12 @@ impl ArtMapperApp {
                 .paint(ui, frame, &self.canvas, &self.style, &self.finish);
         }
 
-        overlay::paint_frame(ui, rect, frame, &canvas_label(&self.canvas));
+        overlay::paint_frame(
+            ui,
+            rect,
+            frame,
+            &canvas_label(&self.canvas, self.settings.units),
+        );
         draw_attribution(ui, rect);
         ui.interact(
             rect,
@@ -856,19 +881,13 @@ fn scale_for_frame(frame: egui::Rect, pixels_per_meter: f64, canvas: &PosterCanv
     f64::from(frame.width()) / pixels_per_meter / canvas.width_mm
 }
 
-fn cm_drag_value(value: &mut f64) -> egui::DragValue<'_> {
-    egui::DragValue::new(value)
-        .range(5.0..=300.0)
-        .speed(0.5)
-        .max_decimals(1)
-        .suffix(" cm")
-}
-
-fn canvas_label(canvas: &PosterCanvas) -> String {
+fn canvas_label(canvas: &PosterCanvas, units: Units) -> String {
+    let unit = units.paper();
+    let w = unit.format(canvas.width_mm);
+    let number = w.trim_end_matches(unit.suffix).trim_end();
     format!(
-        "{} × {} cm · 1:{}",
-        format_number(canvas.width_mm / 10.0),
-        format_number(canvas.height_mm / 10.0),
+        "{number} × {} · 1:{}",
+        unit.format(canvas.height_mm),
         format_number(canvas.scale_denominator()),
     )
 }

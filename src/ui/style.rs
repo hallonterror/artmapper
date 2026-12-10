@@ -6,6 +6,7 @@ use eframe::egui;
 use crate::osm::{Layer, RoadClass};
 use crate::style::{LayerStyle, Preset, Rgb, Style};
 use crate::ui::kit;
+use crate::units::Units;
 
 /// Layers in the order they are listed in the panel, grouped by heading.
 const GROUPS: [(&str, &[Layer]); 4] = [
@@ -198,15 +199,17 @@ const WIDTH_FIELD: f32 = 62.0;
 const SWATCH_WIDTH: f32 = 28.0;
 
 fn width_value(ui: &mut egui::Ui, width_mm: &mut f32) {
-    ui.add_sized(
-        [WIDTH_FIELD, kit::ROW_HEIGHT - 4.0],
-        egui::DragValue::new(width_mm)
-            .range(0.02..=3.0)
-            .speed(0.005)
-            .max_decimals(2)
-            .suffix(" mm"),
-    )
-    .on_hover_text("Line width on paper");
+    let unit = Units::of(ui.ctx()).line();
+    let mut mm = f64::from(*width_mm);
+    let response = ui
+        .add_sized(
+            [WIDTH_FIELD, kit::ROW_HEIGHT - 4.0],
+            unit.drag_value(&mut mm, 0.02 / unit.mm..=3.0 / unit.mm, 0.005 / unit.mm),
+        )
+        .on_hover_text("Line width on paper");
+    if response.changed() {
+        *width_mm = mm as f32;
+    }
 }
 
 #[cfg(test)]

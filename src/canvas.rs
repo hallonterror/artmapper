@@ -4,25 +4,13 @@
 //! frame drawn on screen is exactly the area that will be printed. The scale is
 //! true at the canvas center.
 
+use crate::units::Units;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::{Bounds, Pt};
 
 const EARTH_RADIUS_M: f64 = 6_378_137.0;
 const MAX_LAT: f64 = 85.051_128_78;
-
-/// Common poster and paper sizes, portrait (width ≤ height), in millimetres.
-pub const PAPER_PRESETS: &[(&str, f64, f64)] = &[
-    ("30 × 40 cm", 300.0, 400.0),
-    ("40 × 50 cm", 400.0, 500.0),
-    ("50 × 70 cm", 500.0, 700.0),
-    ("70 × 100 cm", 700.0, 1000.0),
-    ("50 × 50 cm", 500.0, 500.0),
-    ("A4", 210.0, 297.0),
-    ("A3", 297.0, 420.0),
-    ("A2", 420.0, 594.0),
-    ("A1", 594.0, 841.0),
-];
 
 /// Share of the height inside the border used by the caption.
 pub const CAPTION_FRACTION: f64 = 0.15;
@@ -185,13 +173,15 @@ impl PosterCanvas {
         };
     }
 
-    /// Index into [`PAPER_PRESETS`] matching the current size, if any.
-    pub fn preset_index(&self) -> Option<usize> {
+    /// Index into the paper presets of `units` matching the current size,
+    /// if any.
+    pub fn preset_index(&self, units: Units) -> Option<usize> {
         let (short, long) = (
             self.width_mm.min(self.height_mm),
             self.width_mm.max(self.height_mm),
         );
-        PAPER_PRESETS
+        units
+            .paper_presets()
             .iter()
             .position(|&(_, w, h)| (w - short).abs() < 0.5 && (h - long).abs() < 0.5)
     }
@@ -418,6 +408,9 @@ mod tests {
         canvas.rotate_paper();
         canvas.set_paper(300.0, 400.0);
         assert_eq!((canvas.width_mm, canvas.height_mm), (400.0, 300.0));
-        assert_eq!(canvas.preset_index(), Some(0));
+        assert_eq!(canvas.preset_index(Units::Metric), Some(0));
+        canvas.set_paper(18.0 * 25.4, 24.0 * 25.4);
+        assert_eq!(canvas.preset_index(Units::Metric), None);
+        assert_eq!(canvas.preset_index(Units::Imperial), Some(4));
     }
 }

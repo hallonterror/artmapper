@@ -419,14 +419,13 @@ fn caption(
 ) {
     let band = canvas.layout().caption;
     let (w, h) = (band.max.x - band.min.x, band.max.y - band.min.y);
-    let family = font_family(fonts, caption);
     let cx = (band.min.x + band.max.x) / 2.0;
 
-    let (title_cap, title) = title_shape(fonts, canvas, caption);
-    let sub_cap = 0.056 * h * caption.subtitle_scale.clamp(SCALE_MIN, SCALE_MAX);
-    let subtitle = fonts.shape(family, 400, caption.subtitle.trim(), sub_cap, 0.2);
-    let detail_cap = 0.05 * h * caption.detail_scale.clamp(SCALE_MIN, SCALE_MAX);
-    let detail = fonts.shape(family, 700, caption.detail.trim(), detail_cap, 0.15);
+    let [
+        (title_cap, title),
+        (sub_cap, subtitle),
+        (detail_cap, detail),
+    ] = caption_lines(fonts, canvas, caption);
     // The space under the title follows the title down when it shrinks but
     // stays put when it grows, so a large title isn't cut off from the rest.
     let title_gap = 0.85 * title_cap.min(TITLE_CAP * h);
@@ -502,8 +501,9 @@ const TITLE_CAP: f64 = 0.24;
 pub const SCALE_MIN: f64 = 0.5;
 pub const SCALE_MAX: f64 = 2.5;
 
-/// The title's cap height and shape, shrunk if needed to fit the paper.
-fn title_shape(fonts: &Fonts, canvas: &PosterCanvas, caption: &Caption) -> (f64, TextShape) {
+/// The cap height and shape of the title, subtitle and detail line. The
+/// title shrinks if needed to fit the paper.
+fn caption_lines(fonts: &Fonts, canvas: &PosterCanvas, caption: &Caption) -> [(f64, TextShape); 3] {
     let band = canvas.layout().caption;
     let (w, h) = (band.max.x - band.min.x, band.max.y - band.min.y);
     let family = font_family(fonts, caption);
@@ -514,12 +514,30 @@ fn title_shape(fonts: &Fonts, canvas: &PosterCanvas, caption: &Caption) -> (f64,
         cap *= 0.92 * w / title.width;
         title = fonts.shape(family, 400, caption.title.trim(), cap, 0.2);
     }
-    (cap, title)
+    let sub_cap = 0.056 * h * caption.subtitle_scale.clamp(SCALE_MIN, SCALE_MAX);
+    let subtitle = fonts.shape(family, 400, caption.subtitle.trim(), sub_cap, 0.2);
+    let detail_cap = 0.05 * h * caption.detail_scale.clamp(SCALE_MIN, SCALE_MAX);
+    let detail = fonts.shape(family, 700, caption.detail.trim(), detail_cap, 0.15);
+    [(cap, title), (sub_cap, subtitle), (detail_cap, detail)]
 }
 
-/// How wide the title prints, in millimetres, to match another poster.
-pub fn title_width_mm(canvas: &PosterCanvas, caption: &Caption) -> f64 {
-    title_shape(fonts(), canvas, caption).1.width
+/// How a caption line prints, in millimetres, to match another poster.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LineSize {
+    pub width: f64,
+    /// Height of the capital letters.
+    pub cap: f64,
+}
+
+/// The printed size of the title, subtitle and detail line; `None` for a
+/// line without text.
+pub fn line_sizes(canvas: &PosterCanvas, caption: &Caption) -> [Option<LineSize>; 3] {
+    caption_lines(fonts(), canvas, caption).map(|(cap, shape)| {
+        (shape.width > 0.0).then_some(LineSize {
+            width: shape.width,
+            cap,
+        })
+    })
 }
 
 fn font_family<'a>(fonts: &'a Fonts, caption: &'a Caption) -> &'a str {
@@ -632,7 +650,7 @@ mod tests {
         let canvas = PosterCanvas::new(59.33, 18.07);
         let mut finish = stockholm();
         finish.caption.title_scale = SCALE_MAX;
-        assert!(title_width_mm(&canvas, &finish.caption) > 300.0);
+        assert!(line_sizes(&canvas, &finish.caption)[0].unwrap().width > 300.0);
     }
 
     #[test]
