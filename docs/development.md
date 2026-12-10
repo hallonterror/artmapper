@@ -68,6 +68,10 @@ the Windows installer and zip, and the universal Mac disk image. Pushing a tag
 builds them and attaches them to a release of that name; **Run workflow** on
 the Actions tab builds them without one.
 
+Versions follow [semantic versioning](https://semver.org): before 1.0, new
+features raise the minor version (0.1.3 → 0.2.0) and fixes the patch version
+(0.2.0 → 0.2.1).
+
 To publish a version, set it in `Cargo.toml`, commit, then tag that commit
 with exactly the same version (`0.1.0`, no `v` in front) and push the tag:
 
@@ -83,7 +87,8 @@ tag to the new commit:
 git tag -f 0.1.0 && git push -f origin 0.1.0
 ```
 
-After a release, raise the version in `Cargo.toml` for the next one.
+After a release, raise the patch version in `Cargo.toml` for the next one;
+raise the minor version instead when the next release gets new features.
 
 ## Map data inside
 
