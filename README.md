@@ -1,124 +1,77 @@
 # ArtMapper
 
-A desktop app for designing minimalist map posters from OpenStreetMap data.
-See [docs/plan.md](docs/plan.md) for the design and milestones, and [docs/web-plan.md](docs/web-plan.md) for ideas on a hosted web version.
+Make minimalist map posters for your wall from OpenStreetMap data. Pick a place,
+choose the paper size and scale, style the map, add a caption, and export a
+print-ready PDF, SVG or PNG. The posters are drawn from real map data on your
+own computer; nothing is generated.
 
 ![ArtMapper previewing a 50 × 70 cm Minneapolis poster](docs/images/window.png)
 
-## Running
+## Download
 
-Requires Rust (stable). With Homebrew's `rustup`, put its tools on your `PATH`:
+Get the latest version from the
+[Releases](https://github.com/hallonterror/artmapper/releases) page.
 
-```bash
-echo 'export PATH="/opt/homebrew/opt/rustup/bin:$PATH"' >> ~/.zshrc
-```
+### macOS
 
-Then:
+Download `ArtMapper-….dmg`, open it and drag ArtMapper to Applications. It runs
+on both Apple Silicon and Intel Macs.
 
-```bash
-cargo run --release
-```
+The app isn't signed by Apple, so the first time you open it macOS says it
+can't check it for malware. Click **Done**, then go to **System Settings →
+Privacy & Security** and click **Open Anyway** next to ArtMapper. After that it
+opens normally.
 
-## Installing on macOS
-
-```bash
-scripts/bundle-macos.sh --install
-```
-
-builds `dist/ArtMapper.app` (release build, icon, `.artmap` file type), signs it
-for this Mac and copies it to `/Applications`. After that, double-clicking an
-`.artmap` file opens it in ArtMapper. Project files can also be dropped on the
-window, or given on the command line. Without `--install` it only builds the
-app; `--dmg` also packs it into a disk image, and `--universal` makes one app for
-both Apple Silicon and Intel Macs.
-
-A ready-made `ArtMapper-….dmg` is on the
-[Releases](https://github.com/hallonterror/artmapper/releases) page: open it and
-drag ArtMapper to Applications. It is not signed by Apple, so the first time
-macOS says it can't be opened. Go to **System Settings → Privacy & Security**
-and click **Open Anyway** next to ArtMapper; after that it opens normally.
-
-## Installing on Windows
-
-Download `ArtMapper-Setup-….exe` from the
-[Releases](https://github.com/hallonterror/artmapper/releases) page and run it.
-It installs for your user only (no administrator rights needed), adds ArtMapper
-to the Start menu and makes `.artmap` files open in it. The installer is not
-signed, so Windows first shows "Windows protected your PC": choose **More info**,
-then **Run anyway**. The zip next to it holds the bare `ArtMapper.exe` for those
-who would rather not install anything.
-
-Both are built on GitHub (`.github/workflows/installers.yml`), together with
-the Mac disk image: pushing a tag such as `0.1.0` builds them and attaches them
-to a release, and **Run workflow** on the Actions tab builds them without one.
-
-To publish a version, set it in `Cargo.toml`, commit, then tag that commit
-with exactly the same version (`0.1.0`, no `v` in front) and push the tag:
+If macOS instead says ArtMapper "is damaged and can't be opened", it was
+quarantined on download. This clears it:
 
 ```bash
-git tag 0.1.0 && git push origin 0.1.0
+xattr -dr com.apple.quarantine /Applications/ArtMapper.app
 ```
 
-If the tag isn't exactly the version in `Cargo.toml`, the workflow stops before
-building anything. Fix the version, then move the tag to the new commit:
+### Windows
 
-```bash
-git tag -f 0.1.0 && git push -f origin 0.1.0
-```
+Download `ArtMapper-Setup-….exe` and run it. It installs for your user only (no
+administrator rights needed), adds ArtMapper to the Start menu and makes
+`.artmap` files open in it.
 
-The app icon is drawn in `packaging/icon.svg`; after changing it,
-`cargo test -- --ignored app_icon` makes the Mac and Windows icons from it.
+The installer isn't signed, so Windows first shows "Windows protected your PC":
+choose **More info**, then **Run anyway**. If you'd rather not install
+anything, the zip next to it holds the bare `ArtMapper.exe`.
 
-## Projects
+### Linux and others
 
-**Open…**, **Save** and **Save as…** in the top-right corner keep a poster as a
-`.artmap` file. **Save as…** writes a new file, named after the caption and next
-to the current one, so one project can start the next poster. Shortcuts: ⌘O
-opens, ⌘S saves, ⇧⌘S saves as (Ctrl on Windows and Linux). The file name and "edited" show under the app name and in the
-window title. Closing the window or opening another project with unsaved
-changes asks whether to save them first.
+There is no ready-made package yet; see [building from source](#licence-and-credits) at
+the end.
 
-## Map data
+## Making a poster
 
-The app uses two kinds of map data:
+1. **Find the place.** Type a city or address under **Place** and press
+   **Search**, or enter coordinates such as `59.3293, 18.0686`. You can also
+   just pan and zoom the map.
+2. **Set up the poster.** Under **Poster**, pick a paper size (or type your
+   own), portrait or landscape, and the scale. The frame on the map shows what
+   the poster will cover; pan and zoom the map underneath it.
+3. **Download the map data.** The first poster in a new area shows a
+   **Download …** button for its region, such as Minnesota (about 290 MB) or
+   Sweden (about 1.1 GB). Each region is downloaded once; after that every
+   poster there is drawn offline. A dropped download continues where it
+   stopped.
+4. **Preview.** Click **Preview poster** to see it drawn from the map data.
+   **Back to map** returns to placing it.
+5. **Style it.** Choose a preset under **Style**, and adjust the caption,
+   border and fade.
+6. **Export** a PDF, SVG or PNG from the **Export** section.
 
-- **The background map** you pan and zoom to place the poster: ordinary map
-  pictures from openstreetmap.org, fetched as you browse. They are only a guide
-  and never end up on the poster.
-- **The poster data**: OpenStreetMap roads, water, parks and land use, downloaded
-  one region at a time from [Geofabrik](https://download.geofabrik.de) (Minnesota
-  is about 290 MB). When the poster covers an area that isn't downloaded yet, a
-  **Download …** button appears above **Preview poster**, which stays off until
-  the data is there. Each region is downloaded once (a dropped download continues
-  where it stopped), split into small tiles on disk and then drawn without the
-  internet. A poster across a border (say Minnesota and Wisconsin) uses both
-  regions. Under **Map data** you can also import any `.osm.pbf` file you
-  downloaded yourself.
-
-OpenStreetMap has no areas for the sea, only the coastline, drawn with the land on
-its left. While importing, the app cuts the coastline into the tiles and closes
-it along their edges into sea areas, coloured like lakes. Regions downloaded before
-this (version 0.1.1 and earlier) still work without the sea; **Map data** offers
-to download them again.
-
-Both are kept in `~/Library/Caches/ArtMapper` on macOS.
+**Open…**, **Save** and **Save as…** in the top-right corner keep a poster as
+an `.artmap` project file. **Save as…** names the new file after the caption,
+next to the current one, so one poster can start the next. Shortcuts: ⌘O, ⌘S
+and ⇧⌘S (Ctrl on Windows and Linux).
 
 ## Styles
 
-Under **Style**, pick a preset; hovering one shows what it is:
-
-- **Classic**: black lines on white, like the Stockholm reference poster.
-- **White on black**.
-- **Classic, blue water**: Classic with lakes and rivers in one deep blue.
-- **Nordic**: muted; soft grey streets, dusty blue water, sage-green parks.
-- **Vintage**: brown ink on cream, like an old printed city plan.
-- **Blueprint**: pale lines on deep blue.
-- **Gold on green**: two colours only.
-- **Figure-ground**: built-up land solid black with the streets as white gaps, after
-  Nolli's 1748 map of Rome. Areas without land use in OpenStreetMap stay white.
-- **Ink on cream** and **Built-up blocks**.
-
-The presets on the same Minneapolis poster (50 × 70 cm, 1:28 000):
+Pick a preset under **Style**; hovering one describes it. Here they are on the
+same Minneapolis poster (50 × 70 cm, 1:28 000):
 
 | Classic | White on black | Classic, blue water | Nordic | Vintage |
 | :-: | :-: | :-: | :-: | :-: |
@@ -126,88 +79,78 @@ The presets on the same Minneapolis poster (50 × 70 cm, 1:28 000):
 | **Blueprint** | **Gold on green** | **Figure-ground** | **Ink on cream** | **Built-up blocks** |
 | <img src="docs/images/preset-blueprint.png" alt="Blueprint" width="150"> | <img src="docs/images/preset-gold-on-green.png" alt="Gold on green" width="150"> | <img src="docs/images/preset-figure-ground.png" alt="Figure-ground" width="150"> | <img src="docs/images/preset-ink.png" alt="Ink on cream" width="150"> | <img src="docs/images/preset-blocks.png" alt="Built-up blocks" width="150"> |
 
-Paper, text and per-layer colours and line widths are under **Colours and layers**,
-folded away until wanted. Right-click the map or preview to show or hide layers.
+- **Classic**: black lines on white, after a classic Stockholm city poster.
+- **Classic, blue water**: Classic with lakes, rivers and the sea in one deep blue.
+- **Nordic**: soft grey streets, dusty blue water, sage-green parks.
+- **Vintage**: brown ink on cream, like an old printed city plan.
+- **Figure-ground**: built-up land solid black with the streets as white gaps,
+  after Nolli's 1748 map of Rome. Areas without land use in OpenStreetMap stay
+  white.
 
-## Export
-
-Preview the poster, then use **Export** in the side panel:
-
-- **PDF**: vectors at true paper size; what most print shops want.
-- **SVG**: vectors in millimetres with one layer per feature type, for Inkscape or
-  Illustrator.
-- **PNG**: 150, 200, 300 or 600 DPI, with the DPI stored in the file. It is drawn in bands, so
-  even a large poster at 600 DPI needs little memory.
+Every colour and line width can be changed under **Colours and layers**.
+Right-click the map or the preview to show or hide layers.
 
 ## Caption, border and fade
 
-Under **Caption**: where it goes (on the map, below or above), a title, a subtitle between two short rules and a
-small bold detail line. Each line has an **Auto** toggle, on for new posters: the
-title becomes the city at the poster's centre, the subtitle its coordinates and the
-detail the state (in the US) or the country. The caption follows the map once it
-stops moving; the city is looked up (on Nominatim, in English) only after the poster
-has moved a fair way. Typing in a line turns its Auto off. A place picked in the
-search becomes the title. Text uses any installed font (**Font**); the default
-is the first of Futura, Avenir Next, Century Gothic or Gill Sans that is installed,
-else the bundled Ubuntu Light. Text is turned into outlines, so exports need no fonts.
-Each line has its own size, from 50 % to 250 %, and the panel shows how wide the
-title prints, to match another poster hung beside it. A caption too tall for its
-band grows towards the map rather than into the border.
-
-Under **Border**: none, single, double, or thick and thin (as on the Stockholm
-poster), with an adjustable white margin. **Credit** prints "© OpenStreetMap
-contributors" small in a corner. It is off by default; turn it on for posters you
-share (see [Data and services](#data-and-services)).
-
-Under **Fade**, two fades, each with its own reach and curve:
-
-- **Edges** (off by default): all four edges of the map fade to the paper.
-- **Behind text**: *Band* fades across the full width, *Glow* fades in an oval
-  around the text so the map stays visible beside it. *Strength* sets how much of the
-  map it hides behind the text; below 100% the map shows through faintly. With the
-  caption above or below the map, it fades the map edge next to the caption.
-
-Saving and exporting suggest a file name: the project's name once it has been saved,
-else the caption's title and detail, such as `minneapolis-minnesota.pdf`.
+- **Caption**: a title, a subtitle between two short rules and a small bold
+  detail line, below the map, above it or on it. With **Auto** on, they fill in
+  as the city, its coordinates and the state or country. Each line has its own
+  size, and the panel shows how wide the title prints, handy for matching a
+  poster that will hang beside it. Any installed font works; Futura, Avenir
+  Next, Century Gothic or Gill Sans is used when there.
+- **Border**: none, single, double, or thick and thin, with an adjustable white
+  margin. **Credit** prints "© OpenStreetMap contributors" small in a corner.
+- **Fade**: the map can fade to the paper at its edges, and behind the caption
+  as a band or a soft glow.
 
 The frame on the map shows all of this live while you place the poster.
 
-## Status
+## Export
 
-- [x] M0 – map you can pan and zoom, place search, coordinate entry
-- [x] M1 – poster canvas
-- [x] M2 – vector data and poster preview
-- [x] M3 – styling, layer toggles and project files
-- [x] M4 – export (SVG, PDF, PNG)
-- [x] M5 – fade, borders, caption
-- [ ] M6 – large areas: regional extracts and background loading done; merged
-  building footprints still to do
+- **PDF**: vectors at true paper size; what most print shops want.
+- **SVG**: vectors in millimetres, one layer per feature type, for Inkscape or
+  Illustrator.
+- **PNG**: 150, 200, 300 or 600 DPI. Even a large poster at 600 DPI needs little
+  memory.
 
-## License
+Text is turned into outlines, so the files print the same without the fonts.
 
-ArtMapper's code is licensed under the [MIT License](LICENSE).
+## Good to know
 
-### Data and services
+- **Two maps.** The map you pan and zoom is ordinary map pictures from
+  openstreetmap.org, only a guide for placing the poster. The poster itself is
+  drawn from the downloaded regions.
+- **Where data is kept.** Downloaded regions take a few hundred MB each, in
+  `~/Library/Caches/ArtMapper` on macOS and `%LOCALAPPDATA%\ArtMapper\cache` on
+  Windows. You can also import any `.osm.pbf` extract under **Map data**.
+- **The sea.** Regions downloaded with version 0.1.1 or earlier have no sea, so
+  coastal water stays the paper colour. **Map data** offers to download them
+  again.
+- **Behind a company proxy.** ArtMapper uses your computer's certificates and,
+  on Windows, its proxy settings, so it works where your browser does.
 
-The licence above covers the code only. The app uses these services, each under
-its own terms:
+## Licence and credits
+
+ArtMapper is free and open source under the [MIT License](LICENSE). Building it
+from source, releases and how it works inside are in
+[docs/development.md](docs/development.md).
+
+The licence covers the code only. The app uses these services, each under its
+own terms:
 
 - **Map data** © [OpenStreetMap](https://www.openstreetmap.org/copyright)
   contributors, under the [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/).
   Posters made from it are "produced works": when you show, share or sell one,
-  credit "© OpenStreetMap contributors" (turn on *Credit* under Border to print it
-  on the poster). The downloaded regions stay on your computer; if you ever share
-  that data itself, it must stay under the ODbL.
-- **Poster data** downloads from [Geofabrik](https://download.geofabrik.de), which
-  offers OpenStreetMap extracts for free download.
-- **Background map** while placing the poster: map pictures from
-  `tile.openstreetmap.org`, under its
-  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). These
-  are not the poster data and are not used for posters or exports.
-- **Place search and caption lookup**:
-  [Nominatim](https://nominatim.org), under its
-  [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
-  (at most one request per second).
-- **Fonts**: the panel uses the system font. Caption text uses installed fonts
-  at run time; none are shipped, except egui's bundled Ubuntu font
+  credit "© OpenStreetMap contributors" (turn on **Credit** under **Border** to
+  print it on the poster). If you ever share the downloaded data itself, it must
+  stay under the ODbL.
+- **Region downloads** from [Geofabrik](https://download.geofabrik.de), which
+  offers OpenStreetMap extracts for free.
+- **Background map** pictures from `tile.openstreetmap.org`, under its
+  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/).
+  They are never used on posters or in exports.
+- **Place search and caption lookup** by [Nominatim](https://nominatim.org),
+  under its [usage policy](https://operations.osmfoundation.org/policies/nominatim/).
+- **Fonts**: caption text uses fonts installed on your computer. None are
+  shipped, except egui's bundled Ubuntu font
   ([Ubuntu Font Licence](https://ubuntu.com/legal/font-licence)) as a fallback.
