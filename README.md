@@ -51,8 +51,9 @@ the end.
 1. **Find the place.** Type a city or address under **Place** and press
    **Search**, or enter coordinates such as `59.3293, 18.0686`. You can also
    just pan and zoom the map.
-2. **Set up the poster.** Under **Poster**, pick a paper size (or type your
-   own), portrait or landscape, and the scale. The frame on the map shows what
+2. **Set up the poster.** Under **Poster**, choose metric or imperial units,
+   pick a paper size (or type your own), portrait or landscape, and the
+   scale. The frame on the map shows what
    the poster will cover; pan and zoom the map underneath it.
 3. **Download the map data.** The first poster in a new area shows a
    **Download …** button for its region, such as Minnesota (about 290 MB) or
@@ -97,8 +98,8 @@ Right-click the map or the preview to show or hide layers.
 - **Caption**: a title, a subtitle between two short rules and a small bold
   detail line, below the map, above it or on it. With **Auto** on, they fill in
   as the city, its coordinates and the state or country. Each line has its own
-  size, and the panel shows how wide the title prints, handy for matching a
-  poster that will hang beside it. Any installed font works; Futura, Avenir
+  size, and the panel shows how wide each line prints and how tall its
+  capitals are, handy for matching a poster that will hang beside it. Any installed font works; Futura, Avenir
   Next, Century Gothic or Gill Sans is used when there.
 - **Border**: none, single, double, or thick and thin, with an adjustable white
   margin. **Credit** prints "© OpenStreetMap contributors" small in a corner.
@@ -106,6 +107,14 @@ Right-click the map or the preview to show or hide layers.
   as a band or a soft glow.
 
 The frame on the map shows all of this live while you place the poster.
+
+## Units
+
+**Units** under **Poster** switches everything between metric and imperial: the
+paper sizes on offer (50 × 70 cm and A3, or 18 × 24 in and Letter), the size
+fields, the scale, the margin, line widths (millimetres or points) and the
+caption sizes. ArtMapper remembers the choice. Project files are the same
+either way, so a poster made in one opens fine in the other.
 
 ## Export
 
