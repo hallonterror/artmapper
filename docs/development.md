@@ -57,8 +57,9 @@ makes one app for both Apple Silicon and Intel Macs.
 
 `build.rs` gives the Windows executable its icon and file details, and
 `packaging/windows/artmapper.iss` is the [Inno Setup](https://jrsoftware.org/isinfo.php)
-script for the installer: a per-user install that needs no administrator
-rights and opens `.artmap` files.
+script for the installer. It asks whether to install for the current user
+(no administrator rights needed) or for everyone, and makes `.artmap` files
+open in ArtMapper.
 
 ## Releases
 

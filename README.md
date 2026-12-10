@@ -31,13 +31,15 @@ xattr -dr com.apple.quarantine /Applications/ArtMapper.app
 
 ### Windows
 
-Download `ArtMapper-Setup-….exe` and run it. It installs for your user only (no
-administrator rights needed), adds ArtMapper to the Start menu and makes
-`.artmap` files open in it.
+Download `ArtMapper-Setup-….exe` and run it. It first asks whether to install
+for you only or for everyone on the computer; installing for you only needs no
+administrator rights. It adds ArtMapper to the Start menu and makes `.artmap`
+files open in it.
 
-The installer isn't signed, so Windows first shows "Windows protected your PC":
-choose **More info**, then **Run anyway**. If you'd rather not install
-anything, the zip next to it holds the bare `ArtMapper.exe`.
+The installer isn't signed. Depending on your settings, Windows may stop it
+with "Windows protected your PC"; if so, choose **More info**, then **Run
+anyway**. If you'd rather not install anything, the zip next to it holds the
+bare `ArtMapper.exe`.
 
 ### Linux and others
 
