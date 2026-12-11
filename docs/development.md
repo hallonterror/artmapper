@@ -65,26 +65,48 @@ open in ArtMapper.
 
 The installers are built on GitHub by `.github/workflows/installers.yml`:
 the Windows installer and zip, and the universal Mac disk image. Pushing a tag
-builds them and attaches them to a release of that name; **Run workflow** on
-the Actions tab builds them without one.
+makes a release of that name and attaches them; **Run workflow** on the
+Actions tab builds them without one.
 
 Versions follow [semantic versioning](https://semver.org): before 1.0, new
 features raise the minor version (0.1.3 → 0.2.0) and fixes the patch version
 (0.2.0 → 0.2.1).
 
-To publish a version, set it in `Cargo.toml`, commit, then tag that commit
-with exactly the same version (`0.1.0`, no `v` in front) and push the tag:
+### The changelog
+
+[CHANGELOG.md](../CHANGELOG.md) follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). With every change
+people using the app would notice, add a line under **Unreleased**, in one of
+the groups **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed** or
+**Security**. Write for people using the app, not for developers.
+
+The release notes on GitHub are that version's section of the changelog
+(`scripts/release-notes.sh` prints it). To see them before tagging:
 
 ```bash
-git tag 0.1.0 && git push origin 0.1.0
+scripts/release-notes.sh 0.2.0
 ```
 
-If the tag isn't exactly the version in `Cargo.toml`, the workflow stops before
-building anything (`scripts/check-version.sh`). Fix the version, then move the
-tag to the new commit:
+### Publishing a version
+
+1. In `CHANGELOG.md`, rename **Unreleased** to the version and date, such as
+   `## [0.2.0] - 2026-12-11`, start a new empty **Unreleased** above it, and
+   update the comparison links at the bottom.
+2. Set the same version in `Cargo.toml`, and commit both.
+3. Tag that commit with exactly the same version (`0.2.0`, no `v` in front)
+   and push the tag:
+
+   ```bash
+   git tag 0.2.0 && git push origin 0.2.0
+   ```
+
+If the tag isn't exactly the version in `Cargo.toml`
+(`scripts/check-version.sh`), or the changelog has no section for it, the
+workflow stops before building anything. Fix it, then move the tag to the
+new commit:
 
 ```bash
-git tag -f 0.1.0 && git push -f origin 0.1.0
+git tag -f 0.2.0 && git push -f origin 0.2.0
 ```
 
 After a release, raise the patch version in `Cargo.toml` for the next one;
