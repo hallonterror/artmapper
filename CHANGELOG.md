@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
 ### Changed
 
 - The README now starts with downloading and using the app; building from
@@ -87,7 +89,8 @@ First release.
 - A macOS app (a universal disk image for Apple Silicon and Intel) and a
   Windows installer, built on GitHub.
 
-[Unreleased]: https://github.com/hallonterror/artmapper/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/hallonterror/artmapper/compare/0.2.1...HEAD
+[0.2.1]: https://github.com/hallonterror/artmapper/compare/0.2.0...0.2.1
 [0.2.0]: https://github.com/hallonterror/artmapper/compare/0.1.2...0.2.0
 [0.1.2]: https://github.com/hallonterror/artmapper/compare/0.1.1...0.1.2
 [0.1.1]: https://github.com/hallonterror/artmapper/compare/0.1.0...0.1.1
