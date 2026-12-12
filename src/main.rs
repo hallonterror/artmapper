@@ -36,6 +36,11 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("ArtMapper")
             .with_inner_size([1280.0, 860.0])
+            // Asked for outright rather than left to the defaults: on
+            // Windows, minimize and maximize have shown up greyed out.
+            .with_resizable(true)
+            .with_minimize_button(true)
+            .with_maximize_button(true)
             .with_icon(window_icon()),
         ..Default::default()
     };
