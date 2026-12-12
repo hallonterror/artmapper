@@ -64,6 +64,9 @@ pub struct ArtMapperApp {
     /// Scale (metres per mm) to zoom the map to on the next frame, after
     /// opening a project.
     pending_scale: Option<f64>,
+    /// Size of the map or preview area last frame, to notice the window or
+    /// side panel resizing.
+    view_size: Option<egui::Vec2>,
     /// App settings, such as the units, kept between runs.
     settings: Settings,
     project_path: Option<PathBuf>,
@@ -126,6 +129,7 @@ impl ArtMapperApp {
             preview: PreviewRenderer::default(),
             view_pixels_per_meter: None,
             pending_scale: None,
+            view_size: None,
             settings: Settings::load(),
             project_path: None,
             project_message: None,
@@ -773,7 +777,37 @@ impl eframe::App for ArtMapperApp {
 }
 
 impl ArtMapperApp {
+    /// When the map area changes size (the window is resized or maximized,
+    /// or the side panel dragged), the frame grows or shrinks with it.
+    /// Zooming the map by as much keeps the poster on exactly the same
+    /// area and scale.
+    fn keep_area_on_resize(&mut self, rect: egui::Rect) {
+        let size = rect.size();
+        let Some(old) = self.view_size.replace(size) else {
+            return;
+        };
+        if old == size {
+            return;
+        }
+        let (w, h) = (self.canvas.width_mm, self.canvas.height_mm);
+        let before = overlay::frame_layout(egui::Rect::from_min_size(rect.min, old), w, h);
+        let after = overlay::frame_layout(rect, w, h);
+        if before.width() < 1.0 || after.width() < 1.0 {
+            return;
+        }
+        let ratio = f64::from(after.width() / before.width());
+        let _ = self
+            .map_memory
+            .set_zoom(self.map_memory.zoom() + ratio.log2());
+        self.map_memory
+            .center_at(lat_lon(self.canvas.center_lat, self.canvas.center_lon));
+        if let Some(pixels_per_meter) = &mut self.view_pixels_per_meter {
+            *pixels_per_meter *= ratio;
+        }
+    }
+
     fn place_view(&mut self, ui: &mut egui::Ui) {
+        self.keep_area_on_resize(ui.max_rect());
         let mut zoom_change = None;
         Map::new(
             Some(&mut self.tiles),
@@ -808,6 +842,7 @@ impl ArtMapperApp {
 
     fn preview_view(&mut self, ui: &mut egui::Ui) {
         let rect = ui.max_rect();
+        self.keep_area_on_resize(rect);
         ui.painter()
             .rect_filled(rect, 0.0, egui::Color32::from_gray(60));
         let frame = overlay::frame_layout(rect, self.canvas.width_mm, self.canvas.height_mm);
@@ -1086,6 +1121,43 @@ mod panel_tests {
         assert!(name.right() < open.left(), "{name:?} {open:?}");
         assert!(open.right() < save.left() && save.right() < save_as.left());
         assert!(save_as.right() <= width - 8.0);
+    }
+}
+
+#[cfg(test)]
+mod resize_tests {
+    use super::*;
+
+    /// Maximizing or resizing the window keeps the poster on the same area:
+    /// same centre, same scale, on the map and in the preview.
+    #[test]
+    fn resizing_the_window_keeps_the_poster_area() {
+        for preview in [false, true] {
+            let mut harness = egui_kittest::Harness::builder()
+                .with_size(egui::vec2(1100.0, 760.0))
+                .with_accessibility_check(false)
+                .build_eframe(|cc| ArtMapperApp::new(cc));
+            harness.run_steps(5);
+            if preview {
+                harness.state_mut().mode = Mode::Preview;
+                harness.run_steps(2);
+            }
+            let before = harness.state().canvas.clone();
+            harness.set_size(egui::vec2(1700.0, 1050.0));
+            harness.run_steps(3);
+            if preview {
+                harness.state_mut().mode = Mode::Place;
+                harness.run_steps(3);
+            }
+            let after = &harness.state().canvas;
+            let scale = after.meters_per_mm / before.meters_per_mm;
+            assert!(
+                (scale - 1.0).abs() < 1e-3,
+                "preview {preview}: scale {scale}"
+            );
+            assert!((after.center_lat - before.center_lat).abs() < 1e-6);
+            assert!((after.center_lon - before.center_lon).abs() < 1e-6);
+        }
     }
 }
 

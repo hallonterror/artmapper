@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source and releases moved to `docs/development.md`.
 - Release notes on GitHub are taken from this changelog.
 
+### Fixed
+
+- Resizing or maximizing the window, or dragging the side panel wider, no
+  longer changes the area and scale of the poster.
+- The window's minimize and maximize buttons are asked for explicitly, as
+  they showed up greyed out on Windows.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
